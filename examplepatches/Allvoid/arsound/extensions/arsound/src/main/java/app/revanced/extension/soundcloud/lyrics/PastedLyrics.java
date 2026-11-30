@@ -80,6 +80,43 @@ final class PastedLyrics {
         return pasted != null && pasted.length() > MAX_CHARS;
     }
 
+    /**
+     * Keeps words that came with their own times from a file (a Lyricsfile of LRCLIB) as the user's own text of the
+     * track: they are shown as they are, not aligned or spread. The text of the file goes into the box that edits the
+     * words, so "Edit" works on them like on a pasted text. What was pasted before stays until the file is kept: a file
+     * that cannot be read or kept leaves the old words alone.
+     *
+     * @return The words to show, or null when they could not be kept.
+     */
+    static Lyrics saveImported(TrackInfo info, String raw, Lyrics lyrics) {
+        File folder = folder();
+        return folder == null ? null : saveImported(folder, info, raw, lyrics);
+    }
+
+    /** The same into the given folder, for the tests; the player's folder is the app's files. */
+    static Lyrics saveImported(File folder, TrackInfo info, String raw, Lyrics lyrics) {
+        if (folder == null || lyrics == null || lyrics.lines.length == 0) return null;
+        // The box that edits the text holds the words as one text: a file too long for it keeps its lines instead.
+        String text = raw == null || tooLong(raw) ? join(lyrics.lines) : raw;
+        try {
+            write(folder, info.urn, text, lyrics, info.durationMs);
+        } catch (IOException | RuntimeException ex) {
+            Logger.printException(() -> "Lyrics: could not keep the imported text", ex);
+            return null;
+        }
+        return lyrics;
+    }
+
+    /** The lines as one text, an empty line as the gap it is. */
+    static String join(String[] lines) {
+        StringBuilder text = new StringBuilder();
+        for (String line : lines) {
+            if (text.length() > 0) text.append('\n');
+            text.append(line);
+        }
+        return text.toString();
+    }
+
     /** Forgets the pasted words of the track; false when the file is still there, so the words still show. */
     static boolean remove(TrackInfo info) {
         File folder = folder();
@@ -103,7 +140,21 @@ final class PastedLyrics {
 
     /** The name of the file of a track: every character that a file name may not have is replaced. */
     static File fileOf(File folder, String urn) {
-        return new File(folder, urn.replaceAll("[^A-Za-z0-9._-]", "_") + ".json");
+        String safe = urn.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (safe.length() > 180) {
+            String hash;
+            try {
+                byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(urn.getBytes(StandardCharsets.UTF_8));
+                StringBuilder hex = new StringBuilder(32);
+                for (int i = 0; i < 16; i++) hex.append(String.format("%02x", digest[i] & 0xFF));
+                hash = hex.toString();
+            } catch (Exception ex) {
+                hash = Integer.toHexString(urn.hashCode());
+            }
+            safe = safe.substring(0, 120) + "_" + hash;
+        }
+        return new File(folder, safe + ".json");
     }
 
     static void write(File folder, String urn, String raw, Lyrics lyrics, long durationMs) throws IOException {

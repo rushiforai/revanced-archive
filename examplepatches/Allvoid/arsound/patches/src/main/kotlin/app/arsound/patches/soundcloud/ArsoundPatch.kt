@@ -11,12 +11,16 @@ import app.arsound.patches.soundcloud.download.downloadTrackPatch
 import app.arsound.patches.soundcloud.download.headerDownloadButtonPatch
 import app.arsound.patches.soundcloud.library.hideImportBannerPatch
 import app.arsound.patches.soundcloud.library.likesListScrollPatch
+import app.arsound.patches.soundcloud.library.musicApiAuthPatch
 import app.arsound.patches.soundcloud.local.localMusicPatch
 import app.arsound.patches.soundcloud.misc.SOUNDCLOUD_VERSION
+import app.arsound.patches.soundcloud.misc.topFansPatch
 import app.arsound.patches.soundcloud.navbar.bottomTabsPatch
 import app.arsound.patches.soundcloud.misc.account.accountTypePatch
 import app.arsound.patches.soundcloud.misc.account.accountSwitchPatch
 import app.arsound.patches.soundcloud.misc.account.signInAccountPatch
+import app.arsound.patches.soundcloud.misc.account.signInStagesPatch
+import app.arsound.patches.soundcloud.misc.minsdk.legacyEdgeToEdgePatch
 import app.arsound.patches.soundcloud.misc.permissions.removePhonePermissionPatch
 import app.arsound.patches.soundcloud.misc.playservices.playServicesDialogPatch
 import app.arsound.patches.soundcloud.misc.screenshot.screenshotSharePatch
@@ -27,6 +31,7 @@ import app.arsound.patches.soundcloud.misc.translation.russianTranslationPatch
 import app.arsound.patches.soundcloud.misc.theme.themePatch
 import app.arsound.patches.soundcloud.misc.theme.waveformColourPatch
 import app.arsound.patches.soundcloud.misc.settings.settingsPatch
+import app.arsound.patches.soundcloud.misc.settings.streamingQualityHelpPatch
 import app.arsound.patches.soundcloud.network.networkPatch
 import app.arsound.patches.soundcloud.offline.downloadedPlaybackPatch
 import app.arsound.patches.soundcloud.offline.nativeOfflinePatch
@@ -78,7 +83,9 @@ import app.revanced.patcher.patch.bytecodePatch
 private val basePatch = bytecodePatch {
     dependsOn(
         settingsPatch,
+        streamingQualityHelpPatch,
         accountTypePatch,
+        legacyEdgeToEdgePatch,
         removePhonePermissionPatch,
         playServicesDialogPatch,
         appNamePatch,
@@ -106,6 +113,7 @@ val arsoundBaseGroup = arsoundGroup(
     "Меню «Arsound» в настройках SoundCloud, своя иконка, выключенная телеметрия, проверка обновлений. " +
         "Ставится рядом с оригинальным SoundCloud.",
     disableTelemetryPatch,
+    topFansPatch,
     playerBarLogPatch,
     playbackTimelinePatch,
     notificationArtworkPatch,
@@ -119,6 +127,8 @@ val arsoundBaseGroup = arsoundGroup(
     squarePlayerWidgetPatch,
     accountSwitchPatch,
     signInAccountPatch,
+    signInStagesPatch,
+    musicApiAuthPatch,
 )
 
 @Suppress("unused")

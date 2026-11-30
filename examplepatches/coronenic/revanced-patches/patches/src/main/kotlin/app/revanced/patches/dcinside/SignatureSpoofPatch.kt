@@ -1,12 +1,7 @@
 package app.revanced.patches.dcinside
 
-import app.revanced.patcher.extensions.InstructionExtensions.addInstructions
 import app.revanced.patcher.patch.bytecodePatch
-import app.revanced.patcher.util.proxy.mutableTypes.MutableMethod
-import com.android.tools.smali.dexlib2.AccessFlags
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
-
+import com.android.tools.smali.dexlib2.iface.ClassDef
 /**
  * Defeats DCInside's signing-certificate anti-tamper so the ReVanced-rebuilt (re-signed)
  * app is accepted by both the client-side check and the server (`msign.dcinside.com`
@@ -24,11 +19,11 @@ import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
  * so every consumer recomputes the correct digest even if DCInside changes the algorithm):
  *  - Almost every reader uses the app Context (`Application.m74553g()` == `getApplicationContext()`
  *    == the Application instance), covered by overriding `Application.getPackageManager()`.
- *  - The post-submit gate `PostWriteActivity.m99308Za` is the lone exception: it hashes the cert
- *    from its own Activity (`Application.sh(this)`). `Activity.getPackageManager()` never dispatches
- *    to `Application.getPackageManager()`, so `PostWriteActivity.getPackageManager()` is hooked too —
- *    otherwise submitting a post intermittently fails with an "error" popup.
- *
+ *  - Write activities (`PostWriteActivity`, `PumWriteActivity`) pass their own Activity instance
+ *    to `Application.sh(this)`. `Activity.getPackageManager()` never dispatches to
+ *    `Application.getPackageManager()`, so we also override `getPackageManager()` on the direct
+ *    `android.app.Activity` subclass shared by all DCInside activities (`ComponentActivity`),
+ *    covering every Activity-context signature read in one hook.
  * The proxy + spoof logic live in the extension (extensions/dcinside), prebuilt to
  * `dcinside/signature-spoof.rve` and merged by [extendWith].
  */
@@ -39,12 +34,13 @@ val spoofSignaturePatch = bytecodePatch(
         "(fixes the blank 실시간 베스트 feed, error 2109, and the intermittent \"error\" popup on post submission).",
     use = true,
 ) {
-    compatibleWith("com.dcinside.app.android")
+    compatibleWith(DCINSIDE_PACKAGE)
 
     extendWith("dcinside/signature-spoof.rve")
 
     apply {
         val spoof = "Lapp/revanced/extension/dcinside/SignatureSpoof;"
+        val packageManager = "Landroid/content/pm/PackageManager;"
 
         // Add a getPackageManager() override that wraps the real PackageManager so the app's own
         // getPackageInfo(..., GET_SIGNATURES) reads the ORIGINAL certificate. Both signature readers
@@ -54,55 +50,50 @@ val spoofSignaturePatch = bytecodePatch(
         //   public PackageManager getPackageManager() {
         //       return SignatureSpoof.wrap(super.getPackageManager());
         //   }
-        fun hookGetPackageManager(classType: String, frameworkSuperType: String) {
-            val clazz = classBy { it.type == classType }
-                ?: error("$classType not found — target app changed; re-verify the choke point")
-            val mutableClass = clazz.mutableClass
+        fun hookGetPackageManager(target: ClassDef, frameworkSuperType: String) {
+            val mutableClass = classDefs.getOrReplaceMutable(target)
 
-            // The class must not already declare getPackageManager(); if a future version does,
-            // fail loudly instead of silently double-defining / mis-wiring the override.
+            // Fail loudly if the class already declares getPackageManager() instead of double-defining.
             check(mutableClass.methods.none { it.name == "getPackageManager" && it.parameters.isEmpty() }) {
-                "$classType already declares getPackageManager(); " +
+                "${target.type} already declares getPackageManager(); " +
                     "spoof wiring must be revisited for this app version"
             }
 
-            val getPackageManager = ImmutableMethod(
-                classType,
-                "getPackageManager",
-                emptyList(),
-                "Landroid/content/pm/PackageManager;",
-                AccessFlags.PUBLIC.value,
-                null,
-                null,
-                ImmutableMethodImplementation(2, emptyList(), null, null),
-            ).let { MutableMethod(it) }
-
-            getPackageManager.addInstructions(
-                0,
-                """
-                    invoke-super { p0 }, $frameworkSuperType->getPackageManager()Landroid/content/pm/PackageManager;
+            mutableClass.addPublicNoArgMethod(
+                name = "getPackageManager",
+                returnType = packageManager,
+                registers = 2,
+                smali = """
+                    invoke-super { p0 }, $frameworkSuperType->getPackageManager()$packageManager
                     move-result-object v0
-                    invoke-static { v0 }, $spoof->wrap(Landroid/content/pm/PackageManager;)Landroid/content/pm/PackageManager;
+                    invoke-static { v0 }, $spoof->wrap($packageManager)$packageManager
                     move-result-object v0
                     return-object v0
                 """,
             )
-
-            mutableClass.methods.add(getPackageManager)
         }
 
-        // App-Context path: the native sh()/gt() readers and the Kotlin AppSignatureVerifier
-        // (com.dcinside.app.auth.b) all read the cert via getApplicationContext(), i.e. the
-        // Application instance. Application.getApplicationContext() returns `this`, so overriding
+        // App-Context path: Application.getApplicationContext() returns `this`, so overriding
         // Application.getPackageManager() covers every app-context read in one hook.
-        hookGetPackageManager("Lcom/dcinside/app/Application;", "Landroid/app/Application;")
+        val appClass = classDefs["Lcom/dcinside/app/Application;"]
+            ?: error("Lcom/dcinside/app/Application; not found — target app changed")
+        hookGetPackageManager(appClass, "Landroid/app/Application;")
 
-        // Post-submit path: PostWriteActivity.m99308Za (the write-time signature gate) is the ONE
-        // reader that hashes the cert from the *Activity* context — Application.sh(this) — not the
-        // app context. Activity.getPackageManager() never dispatches to Application.getPackageManager(),
-        // so without this second hook the re-signed cert leaks through and the gate rejects the post
-        // with a generic "error" popup (intermittently: the verification type is chosen at random and
-        // only some types carry a non-empty native whitelist that trips the check).
-        hookGetPackageManager("Lcom/dcinside/app/write/PostWriteActivity;", "Landroid/app/Activity;")
+        // Activity-Context path: walk PostWriteActivity's superclass chain to the direct
+        // android.app.Activity subclass (ComponentActivity, obfuscated in 5.3.32+), verifying no
+        // class along the chain overrides getPackageManager(). This covers PostWriteActivity,
+        // PumWriteActivity, and any other DCInside Activity passing `this` to Application.sh(this).
+        var current = classDefs["Lcom/dcinside/app/write/PostWriteActivity;"]
+            ?: error("Lcom/dcinside/app/write/PostWriteActivity; not found — target app changed")
+        while (current.superclass != "Landroid/app/Activity;") {
+            check(current.methods.none { it.name == "getPackageManager" && it.parameterTypes.isEmpty() }) {
+                "${current.type} overrides getPackageManager(); spoof wiring must be revisited"
+            }
+            val parentType = current.superclass
+                ?: error("${current.type} does not inherit from Landroid/app/Activity;")
+            current = classDefs[parentType]
+                ?: error("$parentType not found while walking PostWriteActivity superclass chain")
+        }
+        hookGetPackageManager(current, "Landroid/app/Activity;")
     }
 }

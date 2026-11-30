@@ -95,12 +95,24 @@ public final class SettingsActivity extends Activity implements View.OnClickList
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        ImageView back = new ImageView(this);
+        int backRes = Ui.drawableId(this, "back_vector");
+        View back;
+        if (backRes != 0) {
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(backRes);
+            icon.setColorFilter(text);
+            icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            icon.setContentDescription(null);
+            back = icon;
+        } else {
+            TextView glyph = new TextView(this);
+            glyph.setText("\u2190");
+            glyph.setTextSize(20);
+            glyph.setTextColor(text);
+            glyph.setGravity(Gravity.CENTER);
+            back = glyph;
+        }
         back.setId(android.R.id.home);
-        back.setImageResource(Ui.drawableId(this, "back_vector"));
-        back.setColorFilter(text);
-        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        back.setContentDescription(null);
         Drawable ripple = Ui.themeDrawable(this, android.R.attr.selectableItemBackground);
         if (ripple != null) back.setBackground(ripple);
         back.setOnClickListener(this);

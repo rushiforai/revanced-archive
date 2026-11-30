@@ -1,14 +1,8 @@
 package app.revanced.patches.dcinside
 
-import app.revanced.patcher.extensions.InstructionExtensions.addInstructions
 import app.revanced.patcher.patch.bytecodePatch
 import app.revanced.patcher.patch.resourcePatch
-import app.revanced.patcher.util.proxy.mutableTypes.MutableMethod
-import com.android.tools.smali.dexlib2.AccessFlags
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
-import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
-import org.w3c.dom.Element
+import com.android.tools.smali.dexlib2.iface.Method
 
 /**
  * Adds an "upload an audio file" source to the DCInside voice-reply composer's 녹음하기 (record) tab.
@@ -35,72 +29,67 @@ val voiceFilePickerResourcePatch = resourcePatch(
     description = "Layout + manifest changes for the voice-reply audio file picker.",
     use = false,
 ) {
-    compatibleWith("com.dcinside.app.android")
+    compatibleWith(DCINSIDE_PACKAGE)
+
+    dependsOn(fixDanglingAttributesResourcePatch)
 
     apply {
         // 1. Add an upload ImageView to the left of the round record button, inside the record area.
         document("res/layout/view_voice_recorder_body.xml").use { doc ->
-            val constraintLayouts = doc.getElementsByTagName("androidx.constraintlayout.widget.ConstraintLayout")
-            var recordArea: Element? = null
-            for (i in 0 until constraintLayouts.length) {
-                val el = constraintLayouts.item(i) as Element
-                if (el.getAttribute("android:id").endsWith("voice_recorder_input_record")) {
-                    recordArea = el
-                    break
-                }
-            }
-            checkNotNull(recordArea) {
+            val recordArea = checkNotNull(
+                doc.elementById(
+                    "voice_recorder_input_record",
+                    "androidx.constraintlayout.widget.ConstraintLayout",
+                ),
+            ) {
                 "voice_recorder_input_record not found — voice composer layout changed"
             }
 
-            val upload = doc.createElement("ImageView")
-            upload.setAttribute("android:id", "@+id/voice_recorder_file_pick")
-            upload.setAttribute("android:layout_width", "42dp")
-            upload.setAttribute("android:layout_height", "42dp")
-            upload.setAttribute("android:padding", "9dp")
-            upload.setAttribute("android:scaleType", "fitCenter")
-            upload.setAttribute("android:src", "@drawable/ico_folder")
-            upload.setAttribute("android:tint", "?attr/icTintNormal")
-            upload.setAttribute("android:background", "?android:attr/selectableItemBackgroundBorderless")
-            upload.setAttribute("android:contentDescription", "@null")
-            upload.setAttribute("android:layout_marginEnd", "12dp")
-            upload.setAttribute("app:layout_constraintEnd_toStartOf", "@id/voice_recorder_icon")
-            upload.setAttribute("app:layout_constraintTop_toTopOf", "@id/voice_recorder_icon")
-            upload.setAttribute("app:layout_constraintBottom_toBottomOf", "@id/voice_recorder_icon")
+            val upload = doc.createElement("ImageView").apply {
+                androidAttr("id", "@+id/voice_recorder_file_pick")
+                androidAttr("layout_width", "42dp")
+                androidAttr("layout_height", "42dp")
+                androidAttr("padding", "9dp")
+                androidAttr("scaleType", "fitCenter")
+                androidAttr("src", "@drawable/ico_folder")
+                androidAttr("tint", "?attr/icTintNormal")
+                androidAttr("background", "?android:attr/selectableItemBackgroundBorderless")
+                androidAttr("contentDescription", "@null")
+                androidAttr("layout_marginEnd", "12dp")
+                appAttr("layout_constraintEnd_toStartOf", "@id/voice_recorder_icon")
+                appAttr("layout_constraintTop_toTopOf", "@id/voice_recorder_icon")
+                appAttr("layout_constraintBottom_toBottomOf", "@id/voice_recorder_icon")
+            }
             recordArea.appendChild(upload)
 
             // A slim conversion progress bar across the bottom of the record area (81dp tall, so
             // there is room below the 42dp record button). Hidden until an import converts something;
             // VoiceFilePicker drives it.
-            val progress = doc.createElement("ProgressBar")
-            progress.setAttribute("android:id", "@+id/voice_recorder_convert_progress")
-            progress.setAttribute("style", "@style/Widget.AppCompat.ProgressBar.Horizontal")
-            progress.setAttribute("android:layout_width", "0dp")
-            progress.setAttribute("android:layout_height", "4dp")
-            progress.setAttribute("android:visibility", "gone")
-            progress.setAttribute("android:max", "100")
-            progress.setAttribute("android:progressTint", "?attr/colorAccent")
-            progress.setAttribute("android:indeterminateTint", "?attr/colorAccent")
-            progress.setAttribute("android:layout_marginStart", "25dp")
-            progress.setAttribute("android:layout_marginEnd", "25dp")
-            progress.setAttribute("android:layout_marginBottom", "6dp")
-            progress.setAttribute("app:layout_constraintStart_toStartOf", "parent")
-            progress.setAttribute("app:layout_constraintEnd_toEndOf", "parent")
-            progress.setAttribute("app:layout_constraintBottom_toBottomOf", "parent")
+            val progress = doc.createElement("ProgressBar").apply {
+                androidAttr("id", "@+id/voice_recorder_convert_progress")
+                setAttribute("style", "@style/Widget.AppCompat.ProgressBar.Horizontal")
+                androidAttr("layout_width", "0dp")
+                androidAttr("layout_height", "4dp")
+                androidAttr("visibility", "gone")
+                androidAttr("max", "100")
+                androidAttr("progressTint", "?attr/colorAccent")
+                androidAttr("indeterminateTint", "?attr/colorAccent")
+                androidAttr("layout_marginStart", "25dp")
+                androidAttr("layout_marginEnd", "25dp")
+                androidAttr("layout_marginBottom", "6dp")
+                appAttr("layout_constraintStart_toStartOf", "parent")
+                appAttr("layout_constraintEnd_toEndOf", "parent")
+                appAttr("layout_constraintBottom_toBottomOf", "parent")
+            }
             recordArea.appendChild(progress)
         }
 
         // 2. Register the transparent picker proxy activity (extension class).
         document("AndroidManifest.xml").use { doc ->
-            val application = doc.getElementsByTagName("application").item(0) as Element
-            val activity = doc.createElement("activity")
-            activity.setAttribute(
-                "android:name",
-                "app.revanced.extension.dcinside.voice.AudioPickerActivity",
+            doc.addManifestActivity(
+                name = "app.revanced.extension.dcinside.voice.AudioPickerActivity",
+                theme = "@android:style/Theme.Translucent.NoTitleBar",
             )
-            activity.setAttribute("android:theme", "@android:style/Theme.Translucent.NoTitleBar")
-            activity.setAttribute("android:exported", "false")
-            application.appendChild(activity)
         }
     }
 }
@@ -112,7 +101,7 @@ val voiceFilePickerPatch = bytecodePatch(
         "the recorder writes is converted, unless the ReVanced settings say to keep it as-is.",
     use = true,
 ) {
-    compatibleWith("com.dcinside.app.android")
+    compatibleWith(DCINSIDE_PACKAGE)
 
     dependsOn(voiceFilePickerResourcePatch, revancedSettingsPatch)
 
@@ -127,78 +116,78 @@ val voiceFilePickerPatch = bytecodePatch(
             defaultValue = false,
         )
 
-        // The composer view: keeps the real public getInputRecord():File (creates the cache "voice" file).
-        val voiceClass = classBy { classDef ->
-            classDef.type.startsWith("Lcom/dcinside/app/voice/") &&
-                classDef.methods.any { it.name == "getInputRecord" && it.returnType == "Ljava/io/File;" }
-        } ?: error("VoiceRecordView (getInputRecord) not found — voice composer changed")
+        // The composer view extends FrameLayout and exposes a no-arg File getter that creates the
+        // cache "voice" file (`getInputRecord()`), plus a no-arg void finalize using
+        // MediaMetadataRetriever. Prefer the real getter name if preserved, else match purely by
+        // bytecode structure so getter renaming also survives.
+        fun Method.isVoiceFinalize(): Boolean =
+            returnType == "V" &&
+                parameterTypes.isEmpty() &&
+                name != "<init>" &&
+                referencesClass("Landroid/media/MediaMetadataRetriever;")
 
-        val mutableClass = voiceClass.mutableClass
+        fun Method.isVoiceTargetGetter(): Boolean =
+            returnType == "Ljava/io/File;" &&
+                parameterTypes.isEmpty() &&
+                name != "<init>" &&
+                referencesString("voice") &&
+                invokes("Landroid/content/Context;", "getCacheDir")
+
+        val voiceClass = singleClass("VoiceRecordView") { classDef ->
+            classDef.superclass == "Landroid/widget/FrameLayout;" &&
+                classDef.methods.any(Method::isVoiceFinalize) &&
+                (classDef.methods.any { it.name == "getInputRecord" && it.returnType == "Ljava/io/File;" } ||
+                    classDef.methods.any(Method::isVoiceTargetGetter))
+        }
+
+        val mutableClass = classDefs.getOrReplaceMutable(voiceClass)
         val voiceType = mutableClass.type
 
-        // The private stop/finalize is the only void no-arg method that reads via MediaMetadataRetriever.
-        val finalizeMethod = mutableClass.methods.first { m ->
-            m.returnType == "V" && m.parameters.isEmpty() && m.name != "<init>" &&
-                (m.implementation?.instructions?.any { insn ->
-                    (insn as? ReferenceInstruction)?.reference?.toString()
-                        ?.contains("MediaMetadataRetriever") == true
-                } ?: false)
-        }
-        val finalizeName = finalizeMethod.name
+        val targetMethod = mutableClass.methods.singleOrNull {
+            it.name == "getInputRecord" && it.parameterTypes.isEmpty() && it.returnType == "Ljava/io/File;"
+        } ?: mutableClass.methods.single(Method::isVoiceTargetGetter)
+
+        val finalizeMethod = mutableClass.methods.single(Method::isVoiceFinalize)
 
         check(mutableClass.methods.none {
             it.name == "revancedVoiceTarget" || it.name == "revancedVoiceFinalize"
         }) { "voice accessors already present; patch applied twice?" }
 
-        // File revancedVoiceTarget() { return getInputRecord(); }
-        val target = ImmutableMethod(
-            voiceType,
-            "revancedVoiceTarget",
-            emptyList(),
-            "Ljava/io/File;",
-            AccessFlags.PUBLIC.value,
-            null,
-            null,
-            ImmutableMethodImplementation(2, emptyList(), null, null),
-        ).let { MutableMethod(it) }
-        target.addInstructions(
-            0,
-            """
-                invoke-virtual { p0 }, $voiceType->getInputRecord()Ljava/io/File;
+        // File revancedVoiceTarget() { return <getInputRecord>(); }
+        mutableClass.addPublicNoArgMethod(
+            name = "revancedVoiceTarget",
+            returnType = "Ljava/io/File;",
+            registers = 2,
+            smali = """
+                ${targetMethod.invokeOpcode()} { p0 }, $voiceType->${targetMethod.name}()Ljava/io/File;
                 move-result-object v0
                 return-object v0
             """,
         )
-        mutableClass.methods.add(target)
 
-        // void revancedVoiceFinalize() { <stop/finalize>(); }  — presents the imported clip as recorded.
-        val finalize = ImmutableMethod(
-            voiceType,
-            "revancedVoiceFinalize",
-            emptyList(),
-            "V",
-            AccessFlags.PUBLIC.value,
-            null,
-            null,
-            ImmutableMethodImplementation(1, emptyList(), null, null),
-        ).let { MutableMethod(it) }
-        finalize.addInstructions(
-            0,
-            """
-                invoke-direct { p0 }, $voiceType->$finalizeName()V
+        // void revancedVoiceFinalize() { <stop/finalize>(); } — presents the imported clip as recorded.
+        mutableClass.addPublicNoArgMethod(
+            name = "revancedVoiceFinalize",
+            returnType = "V",
+            registers = 1,
+            smali = """
+                ${finalizeMethod.invokeOpcode()} { p0 }, $voiceType->${finalizeMethod.name}()V
                 return-void
             """,
         )
-        mutableClass.methods.add(finalize)
 
-        // Wire the upload button at the end of the constructor (after the layout is inflated).
-        val constructor = mutableClass.methods.first {
-            it.name == "<init>" &&
-                it.parameterTypes.map { p -> p.toString() } == listOf("Landroid/content/Context;")
-        }
-        constructor.addInstructions(
-            constructor.implementation!!.instructions.count() - 1,
-            "invoke-static { p0 }, " +
+        // Wire the upload button before the inflating constructor returns. Matching by single ctor
+        // or LayoutInflater usage survives R8 narrowing the parameter to an Activity subtype or
+        // DCInside adding a delegating constructor; invoke-static/range handles >15 registers.
+        val constructors = mutableClass.methods.filter { it.name == "<init>" }
+        val constructor = constructors.singleOrNull()
+            ?: constructors.single { ctor ->
+                ctor.invokes("Landroid/view/LayoutInflater;", "from") ||
+                    ctor.invokes("Landroid/view/LayoutInflater;", "inflate") ||
+                    ctor.invokes("Landroid/view/View;", "inflate")
+            }
+        constructor.insertBeforeReturnVoid(
+            "invoke-static/range { p0 .. p0 }, " +
                 "Lapp/revanced/extension/dcinside/voice/VoiceFilePicker;->attach(Landroid/view/View;)V",
         )
     }

@@ -4,10 +4,18 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.content.pm.SigningInfo;
+import android.os.Build;
+import android.os.Parcel;
 import android.util.Base64;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.security.PublicKey;
+import java.security.cert.CertificateFactory;
+import java.util.Arrays;
+import java.util.Collections;
 
 /**
  * Signature spoofing for the DCInside app's native + client-side anti-tamper.
@@ -97,8 +105,8 @@ public final class SignatureSpoof {
             if ((flags & GET_SIGNATURES) != 0) {
                 info.signatures = new Signature[] { original() };
             }
-            if ((flags & GET_SIGNING_CERTIFICATES) != 0) {
-                SigningInfo spoofed = buildSigningInfo();
+            if ((flags & GET_SIGNING_CERTIFICATES) != 0 && Build.VERSION.SDK_INT >= 28) {
+                SigningInfo spoofed = buildSigningInfo(info.signingInfo);
                 if (spoofed != null) info.signingInfo = spoofed;
             }
         } catch (Throwable ignored) {
@@ -108,13 +116,131 @@ public final class SignatureSpoof {
     }
 
     /**
-     * Best-effort construction of a SigningInfo wrapping the original signature.
-     * SigningInfo has no public constructor; use the hidden SigningDetails path via
-     * reflection. Returns null if unavailable (caller then leaves signingInfo as-is).
+     * Build a {@link SigningInfo} carrying the original signature without relying on blocked hidden
+     * APIs:
+     * <ol>
+     *   <li>API 35+: public {@code SigningInfo(int, Collection, Collection, Collection)} ctor.</li>
+     *   <li>API 28-34: parcel the real {@link SigningInfo}, replace the re-signed DER byte array
+     *       with the original DER, and unparcel via public {@link SigningInfo#CREATOR}.</li>
+     *   <li>Fallback: reflection on {@code SigningDetails} if {@code real} was unavailable.</li>
+     * </ol>
      */
-    private static SigningInfo buildSigningInfo() {
+    private static SigningInfo buildSigningInfo(SigningInfo real) {
+        Signature sig = original();
+        if (Build.VERSION.SDK_INT >= 35) {
+            SigningInfo api35 = buildSigningInfoApi35(sig);
+            if (api35 != null) return api35;
+        }
+        if (real != null) {
+            SigningInfo parceled = patchSigningInfoParcel(real, sig);
+            if (parceled != null) return parceled;
+        }
+        return buildSigningInfoReflection(sig);
+    }
+
+    private static SigningInfo buildSigningInfoApi35(Signature sig) {
         try {
-            Signature[] sigs = new Signature[] { original() };
+            PublicKey key = extractPublicKey(sig.toByteArray());
+            return new SigningInfo(
+                    SigningInfo.VERSION_SIGNING_BLOCK_V3,
+                    Collections.singletonList(sig),
+                    key != null ? Collections.singletonList(key) : null,
+                    null);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static PublicKey extractPublicKey(byte[] der) {
+        try {
+            return CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(der))
+                    .getPublicKey();
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static SigningInfo patchSigningInfoParcel(SigningInfo real, Signature spoofSig) {
+        Parcel in = null;
+        Parcel out = null;
+        try {
+            Signature[] signers = real.getApkContentsSigners();
+            if (signers == null || signers.length == 0) return null;
+            byte[] oldDer = signers[0].toByteArray();
+            byte[] newDer = spoofSig.toByteArray();
+            if (Arrays.equals(oldDer, newDer)) return real;
+
+            in = Parcel.obtain();
+            real.writeToParcel(in, 0);
+            byte[] raw = in.marshall();
+            byte[] patched = replaceParcelByteArray(raw, oldDer, newDer);
+            if (patched == null) return null;
+
+            out = Parcel.obtain();
+            out.unmarshall(patched, 0, patched.length);
+            out.setDataPosition(0);
+            SigningInfo rebuilt = SigningInfo.CREATOR.createFromParcel(out);
+            if (rebuilt == null) return null;
+            Signature[] check = rebuilt.getApkContentsSigners();
+            if (check != null && check.length > 0 && spoofSig.equals(check[0])) {
+                return rebuilt;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (in != null) in.recycle();
+            if (out != null) out.recycle();
+        }
+        return null;
+    }
+
+    /**
+     * Replaces every 4-byte-aligned Parcel byte-array blob matching {@code oldBytes} with
+     * {@code newBytes}. Returns null if no match was found.
+     */
+    static byte[] replaceParcelByteArray(byte[] raw, byte[] oldBytes, byte[] newBytes) {
+        byte[] oldChunk = encodeParcelByteArray(oldBytes);
+        byte[] newChunk = encodeParcelByteArray(newBytes);
+        ByteArrayOutputStream buf = new ByteArrayOutputStream(raw.length + newChunk.length);
+        int replaced = 0;
+        int i = 0;
+        while (i + 4 <= raw.length) {
+            if (i + oldChunk.length <= raw.length && matchesAt(raw, i, oldChunk)) {
+                buf.write(newChunk, 0, newChunk.length);
+                i += oldChunk.length;
+                replaced++;
+            } else {
+                buf.write(raw, i, 4);
+                i += 4;
+            }
+        }
+        if (i < raw.length) {
+            buf.write(raw, i, raw.length - i);
+        }
+        return replaced > 0 ? buf.toByteArray() : null;
+    }
+
+    private static byte[] encodeParcelByteArray(byte[] data) {
+        int paddedLen = (data.length + 3) & ~3;
+        byte[] chunk = new byte[4 + paddedLen];
+        chunk[0] = (byte) (data.length & 0xFF);
+        chunk[1] = (byte) ((data.length >>> 8) & 0xFF);
+        chunk[2] = (byte) ((data.length >>> 16) & 0xFF);
+        chunk[3] = (byte) ((data.length >>> 24) & 0xFF);
+        System.arraycopy(data, 0, chunk, 4, data.length);
+        return chunk;
+    }
+
+    private static boolean matchesAt(byte[] haystack, int offset, byte[] needle) {
+        for (int j = 0; j < needle.length; j++) {
+            if (haystack[offset + j] != needle[j]) return false;
+        }
+        return true;
+    }
+
+    private static SigningInfo buildSigningInfoReflection(Signature sig) {
+        try {
+            Signature[] sigs = new Signature[] { sig };
             // Try SigningInfo(SigningDetails) — internal ctor present on many builds.
             for (Constructor<?> c : SigningInfo.class.getDeclaredConstructors()) {
                 Class<?>[] p = c.getParameterTypes();
@@ -139,7 +265,6 @@ public final class SignatureSpoof {
         }
         return null;
     }
-
     private static Object buildSigningDetails(Class<?> detailsClass, Signature[] sigs) {
         try {
             // SigningDetails(Signature[] signatures, int signatureSchemeVersion,

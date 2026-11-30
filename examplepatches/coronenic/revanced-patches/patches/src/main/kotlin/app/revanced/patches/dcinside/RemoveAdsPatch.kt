@@ -1,50 +1,30 @@
 package app.revanced.patches.dcinside
 
-import app.revanced.patcher.extensions.InstructionExtensions.addInstructions
+import app.revanced.patcher.extensions.addInstructions
 import app.revanced.patcher.patch.bytecodePatch
 import app.revanced.patcher.patch.resourcePatch
+import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
-import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
-import com.android.tools.smali.dexlib2.iface.reference.MethodReference
-import com.android.tools.smali.dexlib2.iface.value.ArrayEncodedValue
-import com.android.tools.smali.dexlib2.iface.value.StringEncodedValue
-import org.w3c.dom.Element
-
-/**
- * Original (pre-R8) names of the three ad-framework classes this patch needs.
- *
- * DCInside's ad code carries no readable names (`G.a`, `com.dcinside.app.ad.support.b`, …) and R8
- * re-shuffles them every release, but the Kotlin compiler emits the ORIGINAL fully-qualified name into
- * the SMAP debug metadata (`SourceDebugExtension`), which R8 does not rewrite. Matching on that string
- * — narrowed by a structural check on the method we patch — survives the per-release renaming.
- */
-private const val AD_CONFIG = "com/dcinside/app/ad/AdConfig"
-private const val AD_UTIL = "com/dcinside/app/ad/support/AdUtil"
-private const val AD_SEQUENCE = "com/dcinside/app/ad/support/AdSequence"
 
 private const val LIST = "Ljava/util/List;"
-private const val ACTIVITY = "Landroidx/appcompat/app/AppCompatActivity;"
+private const val ARRAY_LIST = "Ljava/util/ArrayList;"
+private const val STRING = "Ljava/lang/String;"
+private const val ADPIE_SDK = "Lcom/gomfactory/adpie/sdk/AdPieSDK;"
+private const val MOBILE_ADS = "Lcom/google/android/gms/ads/MobileAds;"
 
-/** Every string of every class annotation — in practice the SMAP blobs, which name the source class. */
-private fun ClassDef.sourceDebugNames() = annotations.asSequence()
-    .flatMap { it.elements }
-    .flatMap { element ->
-        when (val value = element.value) {
-            is StringEncodedValue -> sequenceOf(value.value)
-            is ArrayEncodedValue -> value.value.asSequence().mapNotNull { (it as? StringEncodedValue)?.value }
-            else -> emptySequence()
-        }
-    }
-
-private fun Method.parameters() = parameterTypes.map(CharSequence::toString)
-
-private fun Method.invokes(classType: String, methodName: String) =
-    implementation?.instructions?.any { instruction ->
-        ((instruction as? ReferenceInstruction)?.reference as? MethodReference)
-            ?.let { it.definingClass == classType && it.name == methodName } == true
-    } == true
-
+private val AD_NETWORK_NAMES = setOf("dc", "admob", "adfit", "naver", "adpie", "gfa", "cauly")
+private val QUEUE_TYPES = setOf(
+    "Ljava/util/LinkedList;",
+    "Ljava/util/ArrayDeque;",
+    "Lkotlin/collections/ArrayDeque;",
+)
+private val QUEUE_POLL_METHODS = setOf("pollFirst", "removeFirst", "removeFirstOrNull")
+private val AD_SDK_PACKAGES = listOf(
+    "Lcom/gomfactory/adpie/",
+    "Lcom/google/android/gms/",
+    "Lcom/nasmedia/",
+)
 /**
  * Hides the two ad-only decorations of the gallery post list's bottom banner slot.
  *
@@ -58,29 +38,19 @@ val removeAdsResourcePatch = resourcePatch(
     description = "Collapses the empty quick-menu banner slot at the bottom of the post list.",
     use = false,
 ) {
-    compatibleWith("com.dcinside.app.android")
+    compatibleWith(DCINSIDE_PACKAGE)
+
+    dependsOn(fixDanglingAttributesResourcePatch)
 
     apply {
         document("res/layout/fragment_post_list.xml").use { doc ->
-            // apktool decodes ids as "@id/…" while jadx shows "@+id/…" — match by suffix.
-            // "list_quick_ad_wrap_bg" does not end with "list_quick_ad_wrap", so the ad container
-            // itself (a child of the wrapper) is deliberately left untouched.
-            val wanted = setOf("list_quick_ad_wrap", "list_quick_ad_wrap_divider")
-            val hidden = mutableSetOf<String>()
-
-            val nodes = doc.getElementsByTagName("*")
-            for (i in 0 until nodes.length) {
-                val element = nodes.item(i) as Element
-                val id = element.getAttribute("android:id").substringAfterLast('/')
-                if (id in wanted) {
-                    element.setAttribute("android:visibility", "gone")
-                    hidden += id
+            // "list_quick_ad_wrap_bg" is a distinct id, so the ad container itself (a child of the
+            // wrapper) is deliberately left untouched.
+            for (id in listOf("list_quick_ad_wrap", "list_quick_ad_wrap_divider")) {
+                val element = checkNotNull(doc.elementById(id)) {
+                    "$id not found in fragment_post_list.xml — the post list layout changed"
                 }
-            }
-
-            check(hidden == wanted) {
-                "quick-menu ad slot not found in fragment_post_list.xml (matched $hidden); " +
-                    "the post list layout changed"
+                element.androidAttr("visibility", "gone")
             }
         }
     }
@@ -98,25 +68,28 @@ val removeAdsResourcePatch = resourcePatch(
  *
  * so the patch cuts it in two places, both of which the app already exercises when nothing fills:
  *
- *  1. [AD_CONFIG]`.selectAds` returns an EMPTY list. All 14 call sites — including the two headless
- *     reply-native loaders and the main-feed row gate — then build no loader at all, so no SDK object
- *     is constructed and no ad request is issued. `AdSequence`'s constructor takes its own
+ *  1. `AdConfig.selectAds` returns an EMPTY list. Every call site — including the headless
+ *     reply-native loaders and the main-feed row gate — then builds no loader at all, so no SDK
+ *     object is constructed and no ad request is issued. `AdSequence`'s constructor takes its own
  *     `if (list.isEmpty()) return` path, which is important: it fires neither `onAdChanged` (host
- *     reserves slot height) nor `onAdSequenceConsumed` (host retries the whole waterfall on a timer),
- *     so nothing reserves space and nothing loops.
- *  2. Every ad-slot setup method — resolved structurally as "constructs an [AD_SEQUENCE]" — returns
- *     immediately. Those methods make their container visible and give it a minimum height *before*
- *     consulting the config (50dp for a list row, 103dp for a small Naver ad, 190dp for the post-read
- *     footer), so skipping them is what actually keeps the layout free of blank strips; the containers
- *     stay in the collapsed state their layout declares. Every one of them is ad-only: the feed row's
+ *     reserves slot height) nor `onAdSequenceConsumed` (host retries the whole waterfall on a
+ *     timer), so nothing reserves space and nothing loops.
+ *  2. Every ad-slot setup method — resolved structurally as the non-constructor methods that
+ *     construct an `AdSequence` (directly or via its factory) — returns immediately. Those methods
+ *     make their container visible and give it a minimum height *before* consulting the config, so
+ *     skipping them is what actually keeps the layout free of blank strips; the containers stay in
+ *     the collapsed state their layout declares. Every one of them is ad-only: the feed row's
  *     page-number label and the post-read footer's own content are set elsewhere and are untouched.
  *
- * Ad-SDK initialisation ([AD_UTIL]`.adInitialize`, the single MobileAds + AdPie + AdMixer bootstrap
- * called once from `HomeActivity`) is skipped as well, so the SDKs never start or phone home.
+ * Ad-SDK initialisation (`AdUtil.adInitialize`) is skipped as well, so the SDKs never start or
+ * phone home.
  *
  * `AdSequence`'s own constructors and the main-feed ad holder's constructor are intentionally left
- * alone — a constructor cannot be skipped without breaking the object, and step 1 already leaves both
- * with an empty waterfall.
+ * alone — a constructor cannot be skipped without breaking the object, and step 1 already leaves
+ * both with an empty waterfall.
+ *
+ * Starting in 5.3.32, DCInside strips SMAP (`SourceDebugExtension`) metadata and repackages R8
+ * classes into the root package, so every target is resolved purely by bytecode structure.
  */
 val removeAdsPatch = bytecodePatch(
     name = "Remove advertisements",
@@ -124,72 +97,141 @@ val removeAdsPatch = bytecodePatch(
         "script ads and Naver PowerLink. No ad SDK is initialised and no ad is ever requested.",
     use = true,
 ) {
-    compatibleWith("com.dcinside.app.android")
+    compatibleWith(DCINSIDE_PACKAGE)
 
     dependsOn(removeAdsResourcePatch)
 
     apply {
-        fun classByOriginalName(originalName: String, what: String, declares: (ClassDef) -> Boolean): ClassDef {
-            val candidates = classDefs.filter { classDef ->
-                classDef.sourceDebugNames().any { originalName in it } && declares(classDef)
-            }
-
-            return candidates.singleOrNull()
-                ?: error(
-                    "expected exactly one $originalName ($what), found ${candidates.size} " +
-                        "${candidates.map { it.type }} — the app's ad framework changed",
-                )
+        // 1. AdConfig.selectAds(List<AdConfig>): List/ArrayList — the weighted waterfall picker
+        //    every ad slot calls. Handing back a fresh ArrayList matches the method's own empty
+        //    return (and R8's narrowed ArrayList return type in 5.3.32+).
+        val adType = singleClass("AdType enum") { classDef ->
+            classDef.superclass == "Ljava/lang/Enum;" &&
+                classDef.methods.any { method ->
+                    method.name == "<clinit>" &&
+                        AD_NETWORK_NAMES.count(method::referencesString) >= 3
+                }
         }
 
-        // 1. AdConfig.selectAds(List<AdConfig>): List<AdConfig> — the weighted waterfall picker every ad
-        //    slot calls. Handing back an empty list is the app's own "no ad configured" state; a fresh
-        //    ArrayList is exactly what the method itself returns when nothing passes the filter, so
-        //    callers that keep or copy the result behave identically.
-        //    (The @JvmStatic bridge on AdConfig itself delegates here, so both entry points are covered.)
-        val adConfig = classByOriginalName(AD_CONFIG, "ad slot picker") { classDef ->
-            classDef.methods.any { it.parameters() == listOf(LIST) && it.returnType == LIST }
+        val adConfig = singleClass("AdConfig") { classDef ->
+            val instanceFieldTypes = classDef.fields
+                .filter { !AccessFlags.STATIC.isSet(it.accessFlags) }
+                .map { it.type }
+                .toSet()
+            adType.type in instanceFieldTypes &&
+                STRING in instanceFieldTypes &&
+                "I" in instanceFieldTypes &&
+                classDef.methods.any { it.name == "<init>" && adType.type in it.parameterTypeNames() }
         }
 
-        proxy(adConfig).mutableClass.methods
-            .single { it.parameters() == listOf(LIST) && it.returnType == LIST }
+        val (selectAdsClass, selectAdsMethod) = singleMethod("AdConfig.selectAds (ad slot picker)") { _, method ->
+            method.parameterTypeNames() == listOf(LIST) &&
+                (method.returnType == LIST || method.returnType == ARRAY_LIST) &&
+                method.referencesClass(adConfig.type) &&
+                method.referencesClass(adType.type) &&
+                method.invokes(ARRAY_LIST, "<init>")
+        }
+
+        classDefs.getOrReplaceMutable(selectAdsClass)
+            .findMethod(selectAdsMethod)
             .addInstructions(
                 0,
                 """
-                    new-instance v0, Ljava/util/ArrayList;
-                    invoke-direct { v0 }, Ljava/util/ArrayList;-><init>()V
+                    new-instance v0, $ARRAY_LIST
+                    invoke-direct { v0 }, $ARRAY_LIST-><init>()V
                     return-object v0
                 """,
             )
 
-        // 2. AdUtil.adInitialize(activity) — MobileAds + AdPieSDK + AdMixer bootstrap, called once from
-        //    HomeActivity. Skipped so no ad SDK ever initialises.
-        val adUtil = classByOriginalName(AD_UTIL, "ad SDK bootstrap") { classDef ->
-            classDef.methods.any { it.parameters() == listOf(ACTIVITY) && it.returnType == "V" }
-        }
-
-        proxy(adUtil).mutableClass.methods
-            .single { it.parameters() == listOf(ACTIVITY) && it.returnType == "V" }
-            .addInstructions(0, "return-void")
-
-        // 3. Every ad-slot setup method, i.e. everything that starts a waterfall.
-        val adSequence = classByOriginalName(AD_SEQUENCE, "ad waterfall") { classDef ->
-            classDef.methods.any { it.name == "<init>" && it.parameters().firstOrNull() == LIST }
-        }
-
-        val setups = classDefs.asSequence()
-            .filter { it.type != adSequence.type }
-            .flatMap { classDef ->
-                classDef.methods.asSequence()
-                    // A constructor cannot return early; step 1 leaves those waterfalls empty instead.
-                    .filter { it.name != "<init>" && it.invokes(adSequence.type, "<init>") }
-                    .map { classDef to it }
+        // 2. AdUtil.adInitialize — skip every app-level ad SDK bootstrap (AdPieSDK.initialize and
+        //    the MobileAds.initialize call or its coroutine launcher). Taking the union survives
+        //    DCInside retiring either SDK or moving init into/out of a coroutine.
+        val adInitTargets = linkedMapOf<MethodSignature, Pair<ClassDef, Method>>()
+        fun recordVoidInit(classDef: ClassDef, method: Method) {
+            if (method.returnType == "V" && method.name != "<init>") {
+                adInitTargets.putIfAbsent(method.signature(), classDef to method)
             }
-            .toList()
+        }
+        for (classDef in classDefs) {
+            if (AD_SDK_PACKAGES.any(classDef.type::startsWith)) continue
+            for (method in classDef.methods) {
+                if (method.invokes(ADPIE_SDK, "initialize")) {
+                    recordVoidInit(classDef, method)
+                }
+                if (method.invokes(MOBILE_ADS, "initialize")) {
+                    if (method.returnType == "V") {
+                        recordVoidInit(classDef, method)
+                    } else if (method.name == "invokeSuspend") {
+                        val coroutineInits = classDef.methods
+                            .filter { it.name == "<init>" }
+                            .map(Method::signature)
+                        for (launcherClass in classDefs) {
+                            if (launcherClass.type == classDef.type) continue
+                            if (AD_SDK_PACKAGES.any(launcherClass.type::startsWith)) continue
+                            for (launcherMethod in launcherClass.methods) {
+                                if (coroutineInits.any(launcherMethod::invokes)) {
+                                    recordVoidInit(launcherClass, launcherMethod)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        check(adInitTargets.isNotEmpty()) {
+            "AdUtil.adInitialize (ad SDK bootstrap) not found — the app's ad SDK init changed"
+        }
+        adInitTargets.values.groupBy({ it.first }, { it.second }).forEach { (classDef, methods) ->
+            val mutableClass = classDefs.getOrReplaceMutable(classDef)
+            methods.forEach { mutableClass.findMethod(it).addInstructions(0, "return-void") }
+        }
+
+        // 3. Every ad-slot setup method, i.e. everything that starts an AdSequence waterfall
+        //    (directly via AdSequence.<init>, or via its Companion factory in 5.3.32+).
+        //    Factory expansion tracks exact MethodSignature so R8 method-name overloading cannot
+        //    false-match unrelated methods.
+        val adSequence = singleClass("AdSequence (ad waterfall)") { classDef ->
+            val queueFieldTypes = classDef.fields.map { it.type }.filter { it in QUEUE_TYPES }
+            queueFieldTypes.isNotEmpty() &&
+                classDef.methods.any { method ->
+                    method.name == "<init>" &&
+                        method.parameterTypeNames().firstOrNull() == LIST &&
+                        queueFieldTypes.any { q -> method.invokes(q, "<init>") }
+                } &&
+                classDef.methods.any { method ->
+                    queueFieldTypes.any { q -> QUEUE_POLL_METHODS.any { poll -> method.invokes(q, poll) } }
+                } &&
+                classDef.methods.any { it.name == "onDestroy" && it.parameterTypes.isEmpty() && it.returnType == "V" } &&
+                classDef.methods.any { it.name == "onPause" && it.parameterTypes.isEmpty() && it.returnType == "V" } &&
+                classDef.methods.any { it.name == "onResume" && it.parameterTypes.isEmpty() && it.returnType == "V" }
+        }
+
+        val initSigs = adSequence.methods.filter { it.name == "<init>" }.map(Method::signature)
+        val queue = ArrayDeque(initSigs)
+        val visited = initSigs.toMutableSet()
+        val setups = linkedMapOf<MethodSignature, Pair<ClassDef, Method>>()
+
+        while (queue.isNotEmpty()) {
+            val targetSig = queue.removeFirst()
+            for (classDef in classDefs) {
+                if (classDef.type == adSequence.type) continue
+                for (method in classDef.methods) {
+                    // A constructor cannot return early; step 1 leaves those waterfalls empty instead.
+                    if (method.name == "<init>" || !method.invokes(targetSig)) continue
+                    val callerSig = method.signature()
+                    if (method.returnType == adSequence.type) {
+                        if (visited.add(callerSig)) queue.addLast(callerSig)
+                    } else {
+                        setups.putIfAbsent(callerSig, classDef to method)
+                    }
+                }
+            }
+        }
 
         check(setups.isNotEmpty()) { "no ad slot setup found — the app's ad framework changed" }
 
-        setups.groupBy({ it.first }, { it.second }).forEach { (classDef, methods) ->
-            val mutableClass = proxy(classDef).mutableClass
+        setups.values.groupBy({ it.first }, { it.second }).forEach { (classDef, methods) ->
+            val mutableClass = classDefs.getOrReplaceMutable(classDef)
 
             methods.forEach { method ->
                 // Every known setup returns void. A non-void one would need its own return value, so
@@ -199,9 +241,7 @@ val removeAdsPatch = bytecodePatch(
                         "ad slot setup must be revisited for this app version"
                 }
 
-                mutableClass.methods
-                    .single { it.name == method.name && it.parameters() == method.parameters() }
-                    .addInstructions(0, "return-void")
+                mutableClass.findMethod(method).addInstructions(0, "return-void")
             }
         }
     }
