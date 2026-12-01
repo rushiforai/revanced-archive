@@ -36,17 +36,21 @@ import dev.rushi.apkdownloadhelper.download.httpLoggingInterceptor
 import dev.rushi.apkdownloadhelper.download.normalizedArchiveExtension
 import dev.rushi.apkdownloadhelper.download.packageSplitArchive
 import dev.rushi.apkdownloadhelper.download.readDownloadedApkMetadata
+import dev.rushi.apkdownloadhelper.download.readSupportedFormFactors
 import dev.rushi.apkdownloadhelper.download.sanitizeFileName
 import dev.rushi.apkdownloadhelper.download.versionNameEquals
 import dev.rushi.apkdownloadhelper.download.withManualModeHint
 import dev.rushi.apkdownloadhelper.storage.AppLog
+import dev.rushi.apkdownloadhelper.storage.DownloadHistoryStore
 import dev.rushi.apkdownloadhelper.storage.HelperSettings
 import dev.rushi.apkdownloadhelper.storage.LogLevel
 import dev.rushi.apkdownloadhelper.storage.PREFS_NAME
 import dev.rushi.apkdownloadhelper.storage.ScanVerdict
 import dev.rushi.apkdownloadhelper.storage.VirusTotalScanMode
 import dev.rushi.apkdownloadhelper.storage.cacheHandoff
+import dev.rushi.apkdownloadhelper.storage.DOWNLOADS_FOLDER_NAME
 import dev.rushi.apkdownloadhelper.storage.downloadsCopyRelativePath
+import dev.rushi.apkdownloadhelper.storage.fileMissesFormFactorOf
 import dev.rushi.apkdownloadhelper.storage.prepareDownloadHandoff
 import dev.rushi.apkdownloadhelper.storage.recordHandOff
 import dev.rushi.apkdownloadhelper.storage.restoreAndPersistRateLimiter
@@ -58,6 +62,9 @@ import dev.rushi.apkdownloadhelper.ui.model.DownloadCandidate
 import dev.rushi.apkdownloadhelper.ui.model.DownloadHelperContract
 import dev.rushi.apkdownloadhelper.ui.model.DownloadSource
 import dev.rushi.apkdownloadhelper.ui.model.HelperRequest
+import dev.rushi.apkdownloadhelper.ui.model.isNonMobileRequest
+import dev.rushi.apkdownloadhelper.ui.model.pendingFormFactor
+import dev.rushi.apkdownloadhelper.ui.model.targetsOtherDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,6 +84,8 @@ import kotlin.math.roundToInt
 
 internal const val ACTION_START_DOWNLOAD = "dev.rushi.apkdownloadhelper.action.START_DOWNLOAD"
 internal const val ACTION_CANCEL_DOWNLOAD = "dev.rushi.apkdownloadhelper.action.CANCEL_DOWNLOAD"
+/** Optional with [ACTION_CANCEL_DOWNLOAD]: cancel only the download with this epoch. */
+internal const val EXTRA_CANCEL_EPOCH = "dev.rushi.apkdownloadhelper.extra.CANCEL_EPOCH"
 internal const val ACTION_RETRY_DOWNLOAD = "dev.rushi.apkdownloadhelper.action.RETRY_DOWNLOAD"
 internal const val ACTION_PAUSE_DOWNLOAD = "dev.rushi.apkdownloadhelper.action.PAUSE_DOWNLOAD"
 internal const val ACTION_RESUME_DOWNLOAD = "dev.rushi.apkdownloadhelper.action.RESUME_DOWNLOAD"
@@ -105,7 +114,18 @@ internal data class PendingDownloadResult(
     val versionName: String?,
     val sourceName: String,
     val requestPackage: String,
-    val callerPackage: String
+    val callerPackage: String,
+    /**
+     * The request's TV / Wear OS / car form factor ("tv", ...). Null for phone requests
+     * and for results saved before form factors existed, which were all phone results.
+     */
+    val formFactor: String? = null,
+    /**
+     * True when the file's manifest showed it is not for [formFactor]'s device type. It is
+     * still handed to the request it was downloaded for (with the validation warning), but
+     * never reused for a later one.
+     */
+    val formFactorMismatch: Boolean = false
 )
 
 /**
@@ -123,7 +143,8 @@ internal object DownloadJobManager {
         val epoch: Long = 0,
         // Only Fast Mode asks the user about a version-code mismatch; manual
         // downloads deliver the file as before the check existed.
-        val fastMode: Boolean = false
+        val fastMode: Boolean = false,
+        val callerTaskId: Int = -1
     )
 
     sealed interface Event {
@@ -217,7 +238,10 @@ internal object DownloadJobManager {
      * an old file to a new request  even when package and version coincide
      * with the new request's pin.
      */
+    /** Task id of the helper screen while it is alive; -1 once it is gone. */
     @Volatile
+    var liveHelperTaskId: Int = -1
+
     var currentEpoch: Long = 0
         private set
 
@@ -261,7 +285,9 @@ internal object DownloadJobManager {
             versionName = prefs.getString("version_name", null),
             sourceName = prefs.getString("source_name", "") ?: "",
             requestPackage = prefs.getString("request_package", "") ?: "",
-            callerPackage = prefs.getString("caller_package", "") ?: ""
+            callerPackage = prefs.getString("caller_package", "") ?: "",
+            formFactor = prefs.getString("form_factor", null),
+            formFactorMismatch = prefs.getBoolean("form_factor_mismatch", false)
         )
     }
 
@@ -275,6 +301,8 @@ internal object DownloadJobManager {
             .putString("source_name", result.sourceName)
             .putString("request_package", result.requestPackage)
             .putString("caller_package", result.callerPackage)
+            .putString("form_factor", result.formFactor)
+            .putBoolean("form_factor_mismatch", result.formFactorMismatch)
             .apply()
     }
 
@@ -344,6 +372,13 @@ internal class DownloadService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val stateRefreshRunnable = Runnable { refreshProgressNotification() }
     private val pausedRefreshRunnable = Runnable { refreshPausedProgressNotification() }
+    // Latest non-download panel (scan prompt, scanning, result, hand-off). Re-posted
+    // shortly after each change so an Android rate-limit drop can never leave the
+    // old "Downloading" panel on screen.
+    @Volatile private var phaseCandidate: DownloadCandidate? = null
+    @Volatile private var phasePercent = 100
+    @Volatile private var phaseText: String? = null
+    private val phaseRefreshRunnable = Runnable { refreshPhaseNotification() }
     private var lastNotifyTime = 0L
 
     private val browserUserAgent: String by lazy {
@@ -403,6 +438,14 @@ internal class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL_DOWNLOAD -> {
+                // A cancel aimed at one download (by its epoch) must not hit a newer one
+                // that started before this intent was handled.
+                val onlyEpoch = intent.getLongExtra(EXTRA_CANCEL_EPOCH, -1L)
+                if (onlyEpoch >= 0L && DownloadJobManager.activeJob?.epoch != onlyEpoch) {
+                    // stopSelf(startId) does nothing if a later start (a new download) came in.
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
                 cancelDownload()
                 return START_NOT_STICKY
             }
@@ -581,13 +624,10 @@ internal class DownloadService : Service() {
                             DownloadJobManager.emit(
                                 DownloadJobManager.Event.ScanAsk(job.candidate)
                             )
-                            notifySafe(
-                                NOTIFICATION_ID_PROGRESS,
-                                buildProgressNotification(
-                                    job.candidate,
-                                    100,
-                                    "Check ${job.candidate.name} before returning it to Morphe"
-                                )
+                            postPhaseNotification(
+                                job.candidate,
+                                100,
+                                "Check ${job.candidate.name} before returning it to Morphe"
                             )
                             // Don't call handleSuccess yet — wait for SCAN_PROCEED or SCAN_CANCEL.
                         }
@@ -617,6 +657,7 @@ internal class DownloadService : Service() {
                     }
                 } else if (error is VersionCodeMismatchException) {
                     // Keep the file; the UI decides whether to use it anyway.
+                    stopNotificationRefresh()
                     DownloadJobManager.emit(
                         DownloadJobManager.Event.ValidationMismatch(
                             candidate = job.candidate,
@@ -716,10 +757,20 @@ internal class DownloadService : Service() {
             versionName = candidate.versionName,
             sourceName = candidate.source.label,
             requestPackage = request.packageName,
-            callerPackage = request.callerPackage
+            callerPackage = request.callerPackage,
+            formFactor = request.pendingFormFactor,
+            formFactorMismatch = fileMissesFormFactorOf(request, file)
         )
         DownloadJobManager.persistPendingResult(result, applicationContext)
-        recordHandOff(request, candidate, file, uri, lastScanVerdict)
+        recordHandOff(
+            request,
+            candidate,
+            file,
+            uri,
+            lastScanVerdict,
+            storage = handoff.location,
+            isCached = !handoff.savedCopy && settings.downloadRetention == dev.rushi.apkdownloadhelper.storage.DownloadRetention.AFTER_HANDOFF
+        )
         lastScanVerdict = null
 
         scheduleHandoffCleanup(file, handoff, settings)
@@ -796,10 +847,7 @@ internal class DownloadService : Service() {
                         DownloadJobManager.emit(
                             DownloadJobManager.Event.Scanning(candidate, scanStatus, percent = pct, etaMs = eta)
                         )
-                        notifySafe(
-                            NOTIFICATION_ID_PROGRESS,
-                            buildProgressNotification(candidate, pct, scanStatus)
-                        )
+                        postPhaseNotification(candidate, pct, scanStatus)
                     }
                 },
                 // Abort promptly when the user cancels OR skips the scan: the
@@ -873,10 +921,7 @@ internal class DownloadService : Service() {
         notifPhase = NotifPhase.SCAN_COMPLETE
         val verdictSummary = lastScanVerdict?.label ?: "Scan complete"
         DownloadJobManager.setPendingScan(DownloadJobManager.PendingScan.Decided(file))
-        notifySafe(
-            NOTIFICATION_ID_PROGRESS,
-            buildProgressNotification(candidate, 100, verdictSummary)
-        )
+        postPhaseNotification(candidate, 100, verdictSummary)
     }
 
     private fun handleFailure(job: DownloadJobManager.DownloadJob, error: Throwable) {
@@ -903,10 +948,7 @@ internal class DownloadService : Service() {
     private fun emitPostDownloadStatus(candidate: DownloadCandidate, status: String) {
         notifPhase = NotifPhase.POST_DOWNLOAD
         DownloadJobManager.emit(DownloadJobManager.Event.PostDownloadStatus(candidate, status))
-        notifySafe(
-            NOTIFICATION_ID_PROGRESS,
-            buildProgressNotification(candidate, 100, status)
-        )
+        postPhaseNotification(candidate, 100, status)
     }
 
     /** Rebuilds the progress notification from the CURRENT state and posts it. */
@@ -957,6 +999,27 @@ internal class DownloadService : Service() {
     private fun stopNotificationRefresh() {
         mainHandler.removeCallbacks(stateRefreshRunnable)
         mainHandler.removeCallbacks(pausedRefreshRunnable)
+        mainHandler.removeCallbacks(phaseRefreshRunnable)
+        phaseCandidate = null
+    }
+
+    private fun postPhaseNotification(candidate: DownloadCandidate, percent: Int, text: String?) {
+        phaseCandidate = candidate
+        phasePercent = percent
+        phaseText = text
+        notifySafe(NOTIFICATION_ID_PROGRESS, buildProgressNotification(candidate, percent, text))
+        mainHandler.removeCallbacks(phaseRefreshRunnable)
+        mainHandler.postDelayed(phaseRefreshRunnable, 400L)
+        mainHandler.postDelayed(phaseRefreshRunnable, 1500L)
+    }
+
+    private fun refreshPhaseNotification() {
+        val candidate = phaseCandidate ?: return
+        if (transferInProgress || DownloadJobManager.activeJob == null) return
+        notifySafe(
+            NOTIFICATION_ID_PROGRESS,
+            buildProgressNotification(candidate, phasePercent, phaseText)
+        )
     }
 
     @Synchronized
@@ -1016,7 +1079,7 @@ internal class DownloadService : Service() {
             downloadFile.fileName
         }
         val safeName = outputName.sanitizeFileName()
-        val outputFile = File(downloadsDir, safeName)
+        val outputFile = downloadsDir.uniqueChild(safeName)
         // Keep the source in the staged name so switching sources can never
         // resume one source's partial bytes with another source's URL.
         val stagedFile = File(
@@ -1030,6 +1093,7 @@ internal class DownloadService : Service() {
             onProgress = { copied, total -> updateDownloadProgress(candidate, copied, total) },
             onConnections = { connections -> currentConnections = connections }
         )
+        forgetHistoryOf(outputFile)
         if (outputFile.exists()) outputFile.delete()
         if (!stagedFile.renameTo(outputFile)) {
             stagedFile.copyTo(outputFile, overwrite = true)
@@ -1071,8 +1135,7 @@ internal class DownloadService : Service() {
         downloadsDir: File,
         maxConnections: Int
     ): File {
-        val outputFile = File(
-            downloadsDir,
+        val outputFile = downloadsDir.uniqueChild(
             "${candidate.packageName}-${candidate.versionName ?: "latest"}-${candidate.source.label}.apks"
                 .sanitizeFileName()
         )
@@ -1097,8 +1160,24 @@ internal class DownloadService : Service() {
         }
 
         emitPostDownloadStatus(candidate, "Packaging split bundle (.apks)…")
+        forgetHistoryOf(outputFile)
         packageSplitArchive(outputFile, staged)
         return outputFile
+    }
+
+    /**
+     * A new download is about to replace [file]. History records and a pending result that
+     * hand off the cache file share its FileProvider URI, so they would serve the new bytes
+     * (perhaps another device type's build): drop them first. Records for saved copies in
+     * Downloads or a custom folder have their own URIs and stay.
+     */
+    private fun forgetHistoryOf(file: File) {
+        if (!file.exists()) return
+        val uri = runCatching { cacheHandoff(file).uri.toString() }.getOrNull() ?: return
+        DownloadHistoryStore.removeByUris(applicationContext, setOf(uri))
+        if (DownloadJobManager.readPendingResult(applicationContext)?.uri == uri) {
+            DownloadJobManager.clearPendingResult(applicationContext)
+        }
     }
 
     private fun retryNotification(attempt: Int, delayMs: Long) {
@@ -1173,6 +1252,7 @@ internal class DownloadService : Service() {
         // already in flight may still deliver one more progress callback.
         // Throttled to ~2 posts/sec so the system never sheds a later (more
         // important) Pause/Resume update.
+        if (!transferInProgress) return
         val sinceLastNotify = now - lastNotifyTime
         if (paused) {
             // A read already in flight can still advance after Pause. Keep the Paused
@@ -1288,7 +1368,7 @@ internal class DownloadService : Service() {
             percent.coerceIn(0, 100)
         }
         val activeJob = DownloadJobManager.activeJob
-        val contentIntent = requestContentIntent(activeJob?.requestIntentExtras)
+        val contentIntent = returnToMorpheIntent(activeJob)
         val cancelIntent = PendingIntent.getService(
             this,
             0,
@@ -1408,7 +1488,7 @@ internal class DownloadService : Service() {
                 "${job.candidate.versionDisplay} from ${job.candidate.source.label} · " +
                         "tap to return it to ${result.callerPackage}"
             )
-            .setContentIntent(requestContentIntent(job.requestIntentExtras))
+            .setContentIntent(returnToMorpheIntent(job))
             .setAutoCancel(true)
             .build()
         notifySafe(NOTIFICATION_ID_DONE, notification)
@@ -1426,11 +1506,34 @@ internal class DownloadService : Service() {
             .setContentTitle("Download failed: ${job.candidate.name}")
             .setContentText(message.lineSequence().firstOrNull().orEmpty().take(180))
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setContentIntent(requestContentIntent(job.requestIntentExtras))
+            .setContentIntent(returnToMorpheIntent(job))
             .addAction(0, "Retry", retryIntent)
             .setAutoCancel(true)
             .build()
         notifySafe(NOTIFICATION_ID_DONE, notification)
+    }
+
+    /**
+     * Tapping a notification brings the Morphe task (with the helper screen on top)
+     * to the front. With no known caller task, falls back to launching this app.
+     * An activity does the routing because Android 12+ blocks notification
+     * trampolines that start an activity from a broadcast receiver.
+     */
+    private fun returnToMorpheIntent(job: DownloadJobManager.DownloadJob?): PendingIntent {
+        if (job == null || job.callerTaskId == -1) {
+            return requestContentIntent(job?.requestIntentExtras)
+        }
+        // PendingIntent identity ignores extras, so the job epoch goes into the data URI:
+        // one job shares it across its notifications, another job gets its own.
+        return PendingIntent.getActivity(
+            this,
+            3,
+            Intent(this, ReturnToRequestActivity::class.java)
+                .setData(Uri.parse("apk-helper://return/${job.epoch}"))
+                .putExtra(ReturnToRequestActivity.EXTRA_TASK_ID, job.callerTaskId)
+                .putExtra(ReturnToRequestActivity.EXTRA_CALLER_PACKAGE, job.request.callerPackage),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun requestContentIntent(extras: Bundle?): PendingIntent {
@@ -1472,6 +1575,8 @@ internal fun Context.scheduleTemporaryDelete(file: File) {
         Thread.sleep(TEMP_CLEANUP_DELAY_MS)
         Log.i(TAG, "Cleaning up handed-off temp file: ${file.absolutePath}")
         runCatching { file.delete() }
+        // Delete failed: keep the entry recorded so the next cleanup sweep retries it.
+        if (file.exists()) return@Thread
         val remaining = prefs.getStringSet("pending_temp_deletes", emptySet())
             .orEmpty()
             .filterNot { it.startsWith("${file.absolutePath}|") }
@@ -1502,7 +1607,9 @@ internal fun Context.copyToDownloads(file: File): Uri {
 
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
-            contentResolver.update(uri, values, null, null)
+            if (contentResolver.update(uri, values, null, null) != 1) {
+                error("Could not finalize the Downloads entry.")
+            }
             uri
         } catch (error: Throwable) {
             contentResolver.delete(uri, null, null)
@@ -1511,7 +1618,7 @@ internal fun Context.copyToDownloads(file: File): Uri {
     } else {
         val downloadsDir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            "Morphe Helper"
+            DOWNLOADS_FOLDER_NAME
         ).apply { mkdirs() }
         val output = downloadsDir.uniqueChild(file.name)
         file.copyTo(output, overwrite = false)
@@ -1599,10 +1706,28 @@ internal fun validateDownloadedArtifact(
             .withManualModeHint()
     }
 
+    // Morphe asked for a TV, wearable or car build: make sure the file is one. A file
+    // whose manifest cannot be read is not judged. Fast Mode moves on to the next
+    // source; a manual download is delivered with a warning, since the user chose it.
+    request.formFactor?.takeIf { request.isNonMobileRequest }?.let { wanted ->
+        val supported = readSupportedFormFactors(file)
+        if (supported != null && wanted !in supported) {
+            val found = supported.joinToString(" / ") { it.label }.ifBlank { "unknown" }
+            val message = "Downloaded build is for $found, but Morphe asked for a ${wanted.label} build."
+            if (checkVersionCode) {
+                file.delete()
+                error("$message Try another source.")
+            }
+            AppLog.record(LogLevel.Warning, message)
+        }
+    }
+
     // A bundle whose base APK needs a newer Android than this device cannot be
     // installed or patched. Delete it and fail so Fast Mode moves to the next
-    // source instead of handing back an unusable build.
-    metadata.minSdkVersion?.let { requiredSdk ->
+    // source instead of handing back an unusable build. A TV, wearable or car
+    // build asked for from another kind of device runs on that device, whose
+    // Android version this one says nothing about, so it is not checked here.
+    metadata.minSdkVersion?.takeUnless { request.targetsOtherDevice }?.let { requiredSdk ->
         if (requiredSdk > Build.VERSION.SDK_INT) {
             file.delete()
             error(

@@ -22,7 +22,9 @@ import dev.rushi.apkdownloadhelper.ui.model.CandidateDownloadFile
 import dev.rushi.apkdownloadhelper.ui.model.CandidateOption
 import dev.rushi.apkdownloadhelper.ui.model.DownloadCandidate
 import dev.rushi.apkdownloadhelper.ui.model.DownloadSource
+import dev.rushi.apkdownloadhelper.ui.model.FormFactor
 import dev.rushi.apkdownloadhelper.ui.model.HelperRequest
+import dev.rushi.apkdownloadhelper.ui.model.formFactorKeySuffix
 import dev.rushi.apkdownloadhelper.ui.model.VersionStatus
 import dev.rushi.apkdownloadhelper.ui.model.identityKey
 import org.jsoup.Jsoup
@@ -36,6 +38,115 @@ private val APKMIRROR_EDITION_SLUG_REGEX = Regex(
     """(amazon|fire-tablet|fire-tv|androidtv|wear|go-edition|lite|beta|alpha|enterprise|kids|headunit|auto)""",
     RegexOption.IGNORE_CASE
 )
+
+/**
+ * The app-listing slugs of each non-phone edition. APKMirror lists them as separate
+ * app pages under the same package name, e.g. `disney/disney-android-tv/`,
+ * `disney/disney-fire-tv/` and `facer-studios/facer-watch-faces-android-wear/`.
+ * Within an entry, the first pattern is the better match (Android TV before Fire TV).
+ */
+private val APKMIRROR_FORM_FACTOR_SLUG_REGEXES: Map<FormFactor, List<Regex>> = mapOf(
+    FormFactor.TV to listOf(
+        Regex("""android-?tv|google-?tv""", RegexOption.IGNORE_CASE),
+        Regex("""fire-?tv""", RegexOption.IGNORE_CASE),
+        Regex("""(^|-)tv(-|$)""", RegexOption.IGNORE_CASE)
+    ),
+    FormFactor.WEARABLE to listOf(
+        Regex("""wear-?os|android-?wear|wear""", RegexOption.IGNORE_CASE)
+    ),
+    FormFactor.AUTOMOTIVE to listOf(
+        Regex("""automotive|android-?auto|headunit""", RegexOption.IGNORE_CASE)
+    )
+)
+
+/** Any edition slug, of every form factor and the phone-only editions alike. */
+private fun String.isApkMirrorEditionSlug(): Boolean =
+    APKMIRROR_EDITION_SLUG_REGEX.containsMatchIn(this) ||
+        APKMIRROR_FORM_FACTOR_SLUG_REGEXES.values.flatten().any { it.containsMatchIn(this) }
+
+/**
+ * How well an APKMirror app page fits the request, lower is better.
+ *
+ * Without a form factor, or for a phone build, this is the score the helper has always
+ * used: the canonical listing beats special editions. For a TV, wearable or car build
+ * the listing for that device wins instead, the canonical (phone) listing comes next,
+ * and every other edition last.
+ */
+internal fun apkMirrorAppSlugScore(
+    url: String,
+    expectedSlugs: Set<String>,
+    formFactor: FormFactor? = null
+): Int {
+    val segments = runCatching {
+        java.net.URI(url).path.trim('/').split('/')
+    }.getOrDefault(emptyList())
+    // Path layout: /apk/{developer}/{app-slug}/  the developer segment
+    // alone is ambiguous when a publisher lists several editions (e.g.
+    // TikTok vs its Amazon Appstore edition), so score the app segment too.
+    val developerSlug = segments.getOrNull(1).orEmpty()
+    val appSlug = segments.getOrNull(2).orEmpty()
+
+    fun scoreSlug(slug: String): Int = when {
+        slug in expectedSlugs -> 0
+        expectedSlugs.any { slug.endsWith(it) } -> 1
+        expectedSlugs.any { slug.contains(it) } -> 2
+        else -> 3
+    }
+
+    // Score both the developer and the app segment (e.g. TikTok's canonical
+    // listing vs its Amazon Appstore edition live under the same developer).
+    var score = minOf(scoreSlug(developerSlug), scoreSlug(appSlug))
+
+    val wantedEditions = formFactor?.takeIf { it.isNonMobile }
+        ?.let { APKMIRROR_FORM_FACTOR_SLUG_REGEXES[it] }
+    if (wantedEditions == null) {
+        // Prefer the canonical listing over special editions, which share the
+        // package name but carry different version streams (amazon, lite, tv...).
+        if (APKMIRROR_EDITION_SLUG_REGEX.containsMatchIn(appSlug)) score += 4
+        return score
+    }
+
+    // A non-phone build: an edge of 4 per tier keeps the slug match (0..3) inside a tier.
+    val wantedRank = wantedEditions.indexOfFirst { it.containsMatchIn(appSlug) }
+    score += when {
+        wantedRank >= 0 -> wantedRank * 4
+        !appSlug.isApkMirrorEditionSlug() -> wantedEditions.size * 4
+        else -> (wantedEditions.size + 1) * 4
+    }
+    return score
+}
+
+/**
+ * Whether an APKMirror page URL belongs to the listing of the requested device type.
+ * Always true without a form factor or for a phone build, so those requests keep
+ * every shortcut they had; for a TV, wearable or car build the app slug has to name
+ * that edition.
+ */
+internal fun apkMirrorUrlFitsFormFactor(url: String, formFactor: FormFactor?): Boolean {
+    val wanted = formFactor?.takeIf { it.isNonMobile }
+        ?.let { APKMIRROR_FORM_FACTOR_SLUG_REGEXES[it] }
+        ?: return true
+    val appSlug = runCatching { java.net.URI(url).path.trim('/').split('/').getOrNull(2) }
+        .getOrNull()
+        .orEmpty()
+    return wanted.any { it.containsMatchIn(appSlug) }
+}
+
+internal const val APKMIRROR_PLAY_STORE_ONLY_MESSAGE =
+    "APKMirror lists this build but does not host the file: its download button only opens Google Play."
+
+/** APKMirror's label for a download button that only redirects to Google Play. */
+internal fun String.isApkMirrorPlayStoreButtonLabel(): Boolean =
+    contains("play store", ignoreCase = true) || contains("google play", ignoreCase = true)
+
+/** A Google Play app listing, which is where APKMirror sends builds it does not host. */
+internal fun Document.isGooglePlayListing(): Boolean {
+    val canonical = selectFirst("link[rel=canonical][href]")?.attr("href").orEmpty()
+    val ogUrl = selectFirst("meta[property=og:url][content]")?.attr("content").orEmpty()
+    return listOf(canonical, ogUrl, location()).any {
+        it.contains("play.google.com/store/apps/details", ignoreCase = true)
+    }
+}
 
 private const val APKMIRROR_BROWSER_NOTE =
     "Solve captcha in the in-app browser — the app will handle everything else automatically."
@@ -66,9 +177,11 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
     private val historyCache = HashMap<String, List<DownloadCandidate>>()
 
     override suspend fun resolveHistory(request: HelperRequest): List<DownloadCandidate> {
-        historyCache[request.packageName]?.let { return it }
+        // Phone and TV / Wear OS / car requests for one package pick different listings.
+        val key = request.packageName + request.formFactorKeySuffix
+        historyCache[key]?.let { return it }
         val result = resolveHistoryUncached(request)
-        historyCache[request.packageName] = result
+        historyCache[key] = result
         return result
     }
 
@@ -222,6 +335,8 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
         }
         val releaseUrl = apkMirrorAbsoluteUrl(data.release.link)
             ?.takeIf(::apkMirrorLooksLikeReleaseUrl)
+            // The API names one listing per package; a TV request must not take the phone one.
+            ?.takeIf { apkMirrorUrlFitsFormFactor(it, request.formFactor) }
             ?: return null
         val variants = data.apks
             .flatMap { it.toApkMirrorVariants() }
@@ -231,6 +346,7 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
         val selected = apkMirrorSelectableVariants(request, variants, CandidateOption.LATEST)
         if (selected.isEmpty()) return null
         val multiVariant = selected.size > 1
+        var notHostedCount = 0
         return selected.mapNotNull { variant ->
             runCatching {
                 apkMirrorDirectCandidateFromReleaseUrl(
@@ -243,10 +359,19 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                 )
             }
                 .onFailure { Log.w(TAG, "APKMirror API variant failed: ${variant.url}", it) }
+                .onFailure { if (it is SourceNotHostedException) notHostedCount++ }
                 .getOrNull()
         }
             .distinctBy(DownloadCandidate::identityKey)
             .takeIf(List<DownloadCandidate>::isNotEmpty)
+            // Only when every selected variant is Play-only does scraping the same release
+            // again find nothing more; a variant that failed for another reason may still
+            // be downloadable that way.
+            ?: if (notHostedCount == selected.size) {
+                throw SourceNotHostedException(request.packageName, APKMIRROR_PLAY_STORE_ONLY_MESSAGE)
+            } else {
+                null
+            }
     }
 
     private suspend fun apkMirrorApiRequestedCandidates(
@@ -270,6 +395,7 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
 
         val releaseUrl = apkMirrorAbsoluteUrl(data.release.link)
             ?.takeIf(::apkMirrorLooksLikeReleaseUrl)
+            ?.takeIf { apkMirrorUrlFitsFormFactor(it, request.formFactor) }
             ?: return null
         val variants = data.apks
             .flatMap { it.toApkMirrorVariants() }
@@ -279,6 +405,7 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
         val selected = apkMirrorSelectableVariants(request, variants, CandidateOption.REQUESTED)
         if (selected.isEmpty()) return null
         val multiVariant = selected.size > 1
+        var notHostedCount = 0
         return selected.mapNotNull { variant ->
             runCatching {
                 apkMirrorDirectCandidateFromReleaseUrl(
@@ -291,10 +418,19 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                 )
             }
                 .onFailure { Log.w(TAG, "APKMirror API requested variant failed: ${variant.url}", it) }
+                .onFailure { if (it is SourceNotHostedException) notHostedCount++ }
                 .getOrNull()
         }
             .distinctBy(DownloadCandidate::identityKey)
             .takeIf(List<DownloadCandidate>::isNotEmpty)
+            // Only when every selected variant is Play-only does scraping the same release
+            // again find nothing more; a variant that failed for another reason may still
+            // be downloadable that way.
+            ?: if (notHostedCount == selected.size) {
+                throw SourceNotHostedException(request.packageName, APKMIRROR_PLAY_STORE_ONLY_MESSAGE)
+            } else {
+                null
+            }
     }
 
 
@@ -386,7 +522,7 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                         releaseUrl,
                         appPageUrl = apkMirrorAppPageOfReleaseUrl(releaseUrl)
                     )
-                val direct = runCatching {
+                val directResult = runCatching {
                     apkMirrorDirectCandidateFromReleaseUrl(
                         request = request,
                         // A variant page is treated as the page to read: the variant
@@ -398,7 +534,10 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                     )
                 }
                     .onFailure { Log.w(TAG, "Morphe resolver variant page failed: $resolved", it) }
-                    .getOrNull()
+                // Listed but only linked to Google Play: APKMirror does not have it, and
+                // the in-app browser could not produce a file either.
+                (directResult.exceptionOrNull() as? SourceNotHostedException)?.let { throw it }
+                val direct = directResult.getOrNull()
                 // APKMirror now answers the helper's HTTP client with a Cloudflare
                 // challenge. Keep the exact page the resolver named and open it in
                 // the in-app browser instead of discarding the shortcut.
@@ -411,7 +550,7 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                         resolved,
                         appPageUrl = apkMirrorAppPageOfReleaseUrl(resolved)
                     )
-                val candidates = runCatching {
+                val candidatesResult = runCatching {
                     apkMirrorCandidatesFromReleaseUrl(
                         request = request,
                         releaseUrl = resolved,
@@ -420,7 +559,10 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                     )
                 }
                     .onFailure { Log.w(TAG, "Morphe resolver release page failed: $resolved", it) }
-                    .getOrNull()
+                // Every variant only links to Google Play: APKMirror does not have it, and
+                // the in-app browser would only show the same button.
+                (candidatesResult.exceptionOrNull() as? SourceNotHostedException)?.let { throw it }
+                val candidates = candidatesResult.getOrNull()
                     .orEmpty()
                 candidates.ifEmpty {
                     listOf(apkMirrorResolvedWebCandidate(request, resolved, version, option))
@@ -565,7 +707,7 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                 }.getOrDefault(false)
             }
             .distinct()
-            .sortedBy { url -> apkMirrorAppSlugScore(url, expectedSlugs) }
+            .sortedBy { url -> apkMirrorAppSlugScore(url, expectedSlugs, request.formFactor) }
             .take(20)
             .toList()
     }
@@ -585,33 +727,6 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
                 .takeIf(String::isNotBlank)
                 ?.let(::add)
         }
-
-    private fun apkMirrorAppSlugScore(url: String, expectedSlugs: Set<String>): Int {
-        val segments = runCatching {
-            java.net.URI(url).path.trim('/').split('/')
-        }.getOrDefault(emptyList())
-        // Path layout: /apk/{developer}/{app-slug}/  the developer segment
-        // alone is ambiguous when a publisher lists several editions (e.g.
-        // TikTok vs its Amazon Appstore edition), so score the app segment too.
-        val developerSlug = segments.getOrNull(1).orEmpty()
-        val appSlug = segments.getOrNull(2).orEmpty()
-
-        fun scoreSlug(slug: String): Int = when {
-            slug in expectedSlugs -> 0
-            expectedSlugs.any { slug.endsWith(it) } -> 1
-            expectedSlugs.any { slug.contains(it) } -> 2
-            else -> 3
-        }
-
-        // Score both the developer and the app segment (e.g. TikTok's canonical
-        // listing vs its Amazon Appstore edition live under the same developer).
-        var score = minOf(scoreSlug(developerSlug), scoreSlug(appSlug))
-
-        // Prefer the canonical listing over special editions, which share the
-        // package name but carry different version streams (amazon, lite, tv...).
-        if (APKMIRROR_EDITION_SLUG_REGEX.containsMatchIn(appSlug)) score += 4
-        return score
-    }
 
     private fun apkMirrorSearchVersionForApp(searchDoc: Document, appPageUrl: String): String? {
         val appPath = runCatching { java.net.URI(appPageUrl).path.trimEnd('/') }.getOrNull()
@@ -831,6 +946,7 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
             )
         }
             .onFailure { Log.w(TAG, "APKMirror direct resolve failed: $releaseUrl", it) }
+        (directCandidates.exceptionOrNull() as? SourceNotHostedException)?.let { throw it }
         val directFailureMessage = directCandidates.exceptionOrNull()
             ?.let { sourceFailureMessage(DownloadSource.APK_MIRROR, it) }
         val resolvedDirectCandidates = directCandidates.getOrDefault(emptyList())
@@ -873,18 +989,33 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
         // per-dpi). Numbering them only matters when there is more than one, which
         // is exactly the case where two cards can otherwise look identical.
         val multiVariant = selectedVariants.size > 1
-        return selectedVariants
+        // A Play-only variant says nothing about its siblings: keep the hosted ones, and
+        // report the release as not hosted only when every selected variant is Play-only.
+        var notHosted: SourceNotHostedException? = null
+        var notHostedCount = 0
+        val candidates = selectedVariants
             .mapNotNull { variant ->
-                apkMirrorDirectCandidateFromReleaseUrl(
-                    request = request,
-                    releaseUrl = releaseUrl,
-                    versionName = versionName,
-                    option = option,
-                    variant = variant,
-                    variantNumber = variant?.number?.takeIf { multiVariant }
-                )
+                try {
+                    apkMirrorDirectCandidateFromReleaseUrl(
+                        request = request,
+                        releaseUrl = releaseUrl,
+                        versionName = versionName,
+                        option = option,
+                        variant = variant,
+                        variantNumber = variant?.number?.takeIf { multiVariant }
+                    )
+                } catch (error: SourceNotHostedException) {
+                    Log.w(TAG, "APKMirror variant is Play-only: ${variant?.url ?: releaseUrl}")
+                    notHosted = error
+                    notHostedCount++
+                    null
+                }
             }
             .distinctBy(DownloadCandidate::identityKey)
+        if (candidates.isEmpty() && notHostedCount == selectedVariants.size) {
+            notHosted?.let { throw it }
+        }
+        return candidates
     }
 
     private fun apkMirrorDirectCandidateFromReleaseUrl(
@@ -930,11 +1061,20 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
             request.requestedFileKinds.isNotEmpty() &&
             request.requestedFileKinds.all { it == "apk" }
         val downloadButtonUrl = apkMirrorDownloadButtonUrl(variantDoc, forceBaseApk) ?: return null
+        // Some builds are listed but not hosted: the only button reads "Play Store
+        // Download" and its download.php link redirects to the Play listing. No
+        // captcha or browser can turn that into a file, so say so instead.
+        if (apkMirrorDownloadButtonGoesToPlayStore(variantDoc, downloadButtonUrl)) {
+            throw SourceNotHostedException(request.packageName, APKMIRROR_PLAY_STORE_ONLY_MESSAGE)
+        }
         val downloadDoc = fetchDocument(downloadButtonUrl, referer = variantPageUrl)
         if (downloadDoc.isCloudflareChallenge()) {
             throw SourceChallengeException(
                 "APKMirror showed a Cloudflare browser-verification page instead of the download page."
             )
+        }
+        if (downloadDoc.isGooglePlayListing()) {
+            throw SourceNotHostedException(request.packageName, APKMIRROR_PLAY_STORE_ONLY_MESSAGE)
         }
 
         val rawFinalUrl = apkMirrorFinalDownloadUrl(downloadDoc) ?: return null
@@ -1277,6 +1417,11 @@ internal class ApkMirrorParser(private val ctx: SourceParserContext) : ApkSource
             urls.firstOrNull { !it.contains("forcebaseapk", ignoreCase = true) } ?: urls.firstOrNull()
         }
     }
+
+    private fun apkMirrorDownloadButtonGoesToPlayStore(doc: Document, buttonUrl: String): Boolean =
+        doc.select("a.downloadButton[href]")
+            .filter { apkMirrorAbsoluteUrl(it.attr("href")) == buttonUrl }
+            .any { it.text().isApkMirrorPlayStoreButtonLabel() }
 
     private fun apkMirrorForceBaseApkUrl(url: String): String {
         if (url.contains("forcebaseapk=", ignoreCase = true)) return url

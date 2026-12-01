@@ -34,7 +34,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -79,6 +80,7 @@ import dev.rushi.apkdownloadhelper.sources.MorpheLinkParser
 import dev.rushi.apkdownloadhelper.sources.MorpheResolver
 import dev.rushi.apkdownloadhelper.sources.OkHttpSourceTextFetcher
 import dev.rushi.apkdownloadhelper.sources.SourceAppNotFoundException
+import dev.rushi.apkdownloadhelper.sources.SourceNotHostedException
 import dev.rushi.apkdownloadhelper.sources.SourceParserContext
 import dev.rushi.apkdownloadhelper.sources.SourcePrefetch
 import dev.rushi.apkdownloadhelper.sources.UptodownMobileApi
@@ -88,6 +90,8 @@ import dev.rushi.apkdownloadhelper.sources.runSourceLookup
 import dev.rushi.apkdownloadhelper.storage.AppLog
 import dev.rushi.apkdownloadhelper.storage.DownloadHistoryEntry
 import dev.rushi.apkdownloadhelper.storage.DownloadHistoryStore
+import dev.rushi.apkdownloadhelper.storage.fileMissesFormFactorOf
+import dev.rushi.apkdownloadhelper.storage.fitsFormFactorOf
 import dev.rushi.apkdownloadhelper.storage.FastModePolicy
 import dev.rushi.apkdownloadhelper.storage.HelperSettings
 import dev.rushi.apkdownloadhelper.storage.LogLevel
@@ -110,14 +114,22 @@ import dev.rushi.apkdownloadhelper.storage.scheduleHandoffCleanup
 import dev.rushi.apkdownloadhelper.storage.temporaryDownloadsDir
 import dev.rushi.apkdownloadhelper.tracking.EXTRA_OPEN_TRACKING
 import dev.rushi.apkdownloadhelper.tracking.TrackingCheckScheduler
-import dev.rushi.apkdownloadhelper.ui.screen.settings.AboutTabContent
-import dev.rushi.apkdownloadhelper.ui.screen.settings.AdvancedTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.RequestLogsTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.HelpInfoTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.HelperDetailsTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.AdvancedTabContent
 import dev.rushi.apkdownloadhelper.ui.screen.findapps.AppBrowserScreen
-import dev.rushi.apkdownloadhelper.ui.screen.settings.AppearanceTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.AppearanceTabContent
 import dev.rushi.apkdownloadhelper.ui.model.BrowserDownloadCapture
 import dev.rushi.apkdownloadhelper.ui.model.CandidateDownloadFile
 import dev.rushi.apkdownloadhelper.ui.model.CandidateOption
 import dev.rushi.apkdownloadhelper.ui.model.CandidateResult
+import dev.rushi.apkdownloadhelper.ui.model.formFactorBlindSources
+import dev.rushi.apkdownloadhelper.ui.model.playStoreOtherDeviceNote
+import dev.rushi.apkdownloadhelper.ui.model.withFormFactorCaveats
+import dev.rushi.apkdownloadhelper.ui.model.runningDeviceFormFactor
+import dev.rushi.apkdownloadhelper.ui.model.pendingFormFactor
+import dev.rushi.apkdownloadhelper.ui.model.targetsOtherDevice
 import dev.rushi.apkdownloadhelper.ui.screen.captcha.CaptchaBrowserScreen
 import dev.rushi.apkdownloadhelper.ui.model.DownloadCandidate
 import dev.rushi.apkdownloadhelper.ui.model.DownloadHelperContract
@@ -127,6 +139,7 @@ import dev.rushi.apkdownloadhelper.ui.model.definitiveNotFoundReason
 import dev.rushi.apkdownloadhelper.ui.model.FastModeChoice
 import dev.rushi.apkdownloadhelper.ui.model.FastModeFindResult
 import dev.rushi.apkdownloadhelper.ui.model.FastModeProgress
+import dev.rushi.apkdownloadhelper.ui.model.fastModeNoMatchSummary
 import dev.rushi.apkdownloadhelper.ui.model.HelperRequest
 import dev.rushi.apkdownloadhelper.ui.screen.helper.HelperScreen
 import dev.rushi.apkdownloadhelper.ui.screen.helper.StoredApkCardItem
@@ -135,7 +148,6 @@ import dev.rushi.apkdownloadhelper.ui.screen.helper.deleteStoredApkFromEverywher
 import dev.rushi.apkdownloadhelper.ui.screen.home.HomePagerScreen
 import dev.rushi.apkdownloadhelper.ui.screen.requests.RequestsScreen
 import dev.rushi.apkdownloadhelper.ui.theme.LocalMonochromeTheme
-import dev.rushi.apkdownloadhelper.ui.screen.settings.LogsTabContent
 import dev.rushi.apkdownloadhelper.ui.theme.AppAnimations
 import dev.rushi.apkdownloadhelper.ui.theme.LocalBlurEnabled
 import dev.rushi.apkdownloadhelper.ui.shared.button.DialogButton
@@ -150,13 +162,14 @@ import dev.rushi.apkdownloadhelper.ui.screen.settings.SettingsCategory
 import dev.rushi.apkdownloadhelper.ui.screen.settings.SettingsPage
 import dev.rushi.apkdownloadhelper.ui.screen.settings.SettingsPageDetail
 import dev.rushi.apkdownloadhelper.ui.model.SourceCandidateGroup
-import dev.rushi.apkdownloadhelper.ui.screen.settings.SourcesSettingsScreen
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.SourcesSettingsScreen
 import dev.rushi.apkdownloadhelper.ui.shared.dialog.SwitchCandidateDialog
 import dev.rushi.apkdownloadhelper.ui.model.SwitchCandidatePrompt
-import dev.rushi.apkdownloadhelper.ui.screen.settings.SystemTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.SystemTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.VirusTotalTabContent
 import dev.rushi.apkdownloadhelper.ui.model.UiState
 import dev.rushi.apkdownloadhelper.ui.shared.dialog.UpdatePromptDialog
-import dev.rushi.apkdownloadhelper.ui.screen.update.UpdateScreen
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.UpdateScreen
 import dev.rushi.apkdownloadhelper.ui.model.VersionHistoryState
 import dev.rushi.apkdownloadhelper.ui.model.VersionStatus
 import dev.rushi.apkdownloadhelper.ui.screen.captcha.browserBuildMismatchMessage
@@ -200,8 +213,8 @@ import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.ui.unit.dp
 import dev.rushi.apkdownloadhelper.ui.screen.findapps.AppDetailScreen
 import dev.rushi.apkdownloadhelper.updater.ArchiveApp
-import dev.rushi.apkdownloadhelper.ui.screen.settings.CustomizationTabContent
-import dev.rushi.apkdownloadhelper.updater.MorpheArchive
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.CustomizationTabContent
+import dev.rushi.apkdownloadhelper.ui.screen.settings.subpages.HistoryTabContent
 
 
 internal const val AURORA_AUTH_URL = "https://auroraoss.com/api/auth"
@@ -428,6 +441,18 @@ class MainActivity : ComponentActivity() {
     private var autoRetryTarget: DownloadCandidate? = null
     private var fastModeActive = false
     private var fastModeQueue: MutableList<DownloadSource>? = null
+    /** Changes whenever a new Fast Mode run starts, so a lookup from an older run can tell. */
+    private var fastModeRunId = 0
+    /** Epoch of a download whose request a newer request replaced (see retireFastModeForReplacedRequest). */
+    private var retiredDownloadEpoch: Long? = null
+    /**
+     * True once this Fast Mode run knows the answer for at least one source: a lookup that
+     * finished without failing, or a cached or preflight miss. A browser-only source (Play)
+     * checks nothing, so it does not count.
+     */
+    private var anyLookupCompleted = false
+    /** True once a Fast Mode source lookup in this run failed (sign-in, blocked page, ...). */
+    private var anyLookupFailed = false
     private var fastModeDecision: CompletableDeferred<FastModeChoice?>? = null
 
     // ALWAYS_ASK: which version the user picked for the current request.
@@ -457,6 +482,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DownloadJobManager.liveHelperTaskId = taskId
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
@@ -465,7 +491,7 @@ class MainActivity : ComponentActivity() {
         request = HelperRequest.from(intent)?.withDeviceDpi(
             resources.displayMetrics.densityDpi,
             helperSettings.preferDensitySpecificVariants
-        )
+        )?.withRunningFormFactor(runningDeviceFormFactor(this))
         if (intent?.getBooleanExtra(UpdateManager.EXTRA_OPEN_UPDATES, false) == true) {
             showUpdates = true
         }
@@ -541,7 +567,6 @@ class MainActivity : ComponentActivity() {
             if (selectedStoredApk != null) {
                 lastSelectedStoredApk = selectedStoredApk
             }
-            val pagerStateHolder = rememberSaveableStateHolder()
 
             // --- FIX: Holds the category on screen during the exit animation ---
             var lastActiveCategory by remember { mutableStateOf<SettingsCategory?>(null) }
@@ -605,14 +630,20 @@ class MainActivity : ComponentActivity() {
                             onChallengeTimeout = ::onBrowserChallengeTimeout
                         )
                     } else {
-                        val overlayVisible =
-                            showUpdates || activeSettingsCategory != null || showSourcesScreen ||
-                                showRequestsScreen || showTrackingScreen ||
-                                selectedArchiveApp != null || selectedStoredApk != null
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            if (!overlayVisible) {
-                                pagerStateHolder.SaveableStateProvider("home-pager") {
-                                    HomePagerScreen(
+                        val backgroundModifier =
+                            if (showUpdates || activeSettingsCategory != null || showSourcesScreen || showRequestsScreen || showTrackingScreen || selectedArchiveApp != null || selectedStoredApk != null) {
+                                Modifier
+                                    .focusProperties { canFocus = false }
+                                    .clearAndSetSemantics {}
+                            } else {
+                                Modifier
+                            }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(backgroundModifier)
+                        ) {
+                            HomePagerScreen(
                                 requestResetToken = requestResetToken,
                                 hideFindApps = helperSettings.hideFindAppsTab,
                                 animatedBackground = helperSettings.animatedBackground,
@@ -659,14 +690,6 @@ class MainActivity : ComponentActivity() {
                                         onUseInstalledApp = ::returnInstalledApp,
                                         onVersionHistory = ::loadVersionHistory,
                                         onDownloadVersion = ::downloadVersion,
-                                        onOpenHistoryEntry = ::openHistoryEntry,
-                                        onShareHistoryEntry = ::shareHistoryEntry,
-                                        onClearHistory = {
-                                            DownloadHistoryStore.clear(
-                                                applicationContext
-                                            )
-                                        },
-                                        onClearLogs = { AppLog.clear() },
                                         onCancel = {
                                             appendLog("Query canceled by user.", LogLevel.Warning)
                                             setResult(Activity.RESULT_CANCELED)
@@ -695,32 +718,26 @@ class MainActivity : ComponentActivity() {
                                 settingsContent = { bottomBarHeight ->
                                     SettingsPage(
                                         versionName = BuildConfig.VERSION_NAME,
+                                        settings = helperSettings,
+                                        onSettingsChange = ::updateHelperSettings,
+                                        onOpenUpdates = { showUpdates = true },
                                         onOpenCategory = { activeSettingsCategory = it }
                                     )
                                 },
                                 navigationCovered = {
-                                    showUpdates ||
-                                            activeSettingsCategory != null ||
-                                            showSourcesScreen ||
-                                            showRequestsScreen ||
-                                            showTrackingScreen ||
-                                            selectedArchiveApp != null ||
-                                            selectedStoredApk != null ||
-                                            (request != null && (
-                                                    uiState is UiState.Idle ||
-                                                            uiState is UiState.Loading ||
-                                                            uiState is UiState.Ready ||
-                                                            uiState is UiState.Downloading ||
-                                                            uiState is UiState.FastMode ||
-                                                            uiState is UiState.ScanAsk ||
-                                                            uiState is UiState.ScanResult
-                                                    ))
+                                    request != null && (
+                                        uiState is UiState.Idle ||
+                                            uiState is UiState.Loading ||
+                                            uiState is UiState.Ready ||
+                                            uiState is UiState.Downloading ||
+                                            uiState is UiState.FastMode ||
+                                            uiState is UiState.ScanAsk ||
+                                            uiState is UiState.ScanResult
+                                    )
                                 }
                             )
                         }
                     }
-                }
-            }
 
                     val offer = reuseOffer
                     if (offer != null) {
@@ -771,31 +788,25 @@ class MainActivity : ComponentActivity() {
                                             onSettingsChange = ::updateHelperSettings
                                         )
 
-                                        SettingsCategory.SECURITY_NETWORK -> AdvancedTabContent(
+                                        SettingsCategory.NETWORK -> AdvancedTabContent(
                                             settings = helperSettings,
                                             onSettingsChange = ::updateHelperSettings
                                         )
 
-                                        SettingsCategory.SYSTEM_LOGS -> LogsTabContent(
+                                        SettingsCategory.VIRUSTOTAL -> VirusTotalTabContent(
                                             settings = helperSettings,
-                                            onSettingsChange = ::updateHelperSettings,
-                                            logs = AppLog.entries,
-                                            onClearLogs = { AppLog.clear() },
-                                            historyEntries = DownloadHistoryStore.entries(
-                                                applicationContext
-                                            ),
-                                            onOpenHistoryEntry = ::openHistoryEntry,
-                                            onShareHistoryEntry = ::shareHistoryEntry,
-                                            onClearHistory = {
-                                                DownloadHistoryStore.clear(
-                                                    applicationContext
-                                                )
-                                            }
+                                            onSettingsChange = ::updateHelperSettings
                                         )
 
-                                        SettingsCategory.ABOUT -> AboutTabContent(
-                                            settings = helperSettings,
-                                            onSettingsChange = ::updateHelperSettings,
+                                        SettingsCategory.HISTORY -> HistoryTabContent()
+
+                                        SettingsCategory.REQUEST_LOGS -> RequestLogsTabContent()
+
+                                        SettingsCategory.HELPER_DETAILS -> HelperDetailsTabContent(
+                                            onOpenUpdates = { showUpdates = true }
+                                        )
+
+                                        SettingsCategory.HELP_INFO -> HelpInfoTabContent(
                                             onOpenUpdates = { showUpdates = true }
                                         )
                                     }
@@ -882,33 +893,127 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onOpenFolder = { target ->
                                         val authority = target.uri.authority.orEmpty()
-                                        val folderUri: Uri? =
-                                            if (authority.startsWith("com.android.externalstorage")) {
-                                                helperSettings.downloadCustomTreeUri
-                                                    .takeIf { it.isNotBlank() }
-                                                    ?.let { raw ->
-                                                        val tree = Uri.parse(raw)
-                                                        DocumentsContract.buildDocumentUriUsingTree(
-                                                            tree,
-                                                            DocumentsContract.getTreeDocumentId(tree)
-                                                        )
-                                                    }
-                                            } else {
-                                                DocumentsContract.buildDocumentUri(
-                                                    "com.android.externalstorage.documents",
-                                                    "primary:${downloadsCopyRelativePath()}"
-                                                )
+                                        // A saved copy in a custom folder is a SAF document URI (any
+                                        // writable provider). MediaStore and FileProvider URIs are not.
+                                        val isCustom = runCatching {
+                                            DocumentsContract.isDocumentUri(this@MainActivity, target.uri)
+                                        }.getOrDefault(false)
+
+                                        // Tree the copy was saved under, taken from the saved URI itself so
+                                        // a later change of the custom folder cannot redirect it. The
+                                        // current custom tree is only a fallback on the same provider.
+                                        val folderTree: Uri? = if (!isCustom) {
+                                            null
+                                        } else if (runCatching { DocumentsContract.isTreeUri(target.uri) }.getOrDefault(false)) {
+                                            target.uri
+                                        } else {
+                                            helperSettings.downloadCustomTreeUri
+                                                .takeIf { it.isNotBlank() }
+                                                ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                                ?.takeIf { it.authority == authority }
+                                        }
+                                        val folderDocId: String? = folderTree
+                                            ?.let { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
+                                            ?.takeIf { it.isNotBlank() }
+
+                                        // Folder of a normal Downloads copy: read from the stored item,
+                                        // default folder only when it cannot be resolved.
+                                        val downloadsRelative = if (isCustom) null else savedDownloadsRelativePath(target.uri)
+
+                                        val folderUri: Uri? = if (isCustom) {
+                                            if (folderTree != null && folderDocId != null) {
+                                                runCatching {
+                                                    DocumentsContract.buildDocumentUriUsingTree(folderTree, folderDocId)
+                                                }.getOrNull()
+                                            } else null
+                                        } else {
+                                            DocumentsContract.buildDocumentUri(
+                                                "com.android.externalstorage.documents",
+                                                "primary:$downloadsRelative"
+                                            )
+                                        }
+
+                                        // Real path only where the document ID is a path (primary external storage)
+                                        val realFolderPath: String? = if (isCustom) {
+                                            folderDocId
+                                                ?.takeIf {
+                                                    authority == "com.android.externalstorage.documents" &&
+                                                        it.startsWith("primary:", ignoreCase = true)
+                                                }
+                                                ?.substringAfter(':')
+                                                ?.trim('/')
+                                                ?.let { rel ->
+                                                    val base = android.os.Environment.getExternalStorageDirectory().absolutePath
+                                                    if (rel.isEmpty()) base else "$base/$rel"
+                                                }
+                                        } else {
+                                            "${android.os.Environment.getExternalStorageDirectory().absolutePath}/$downloadsRelative"
+                                        }
+
+                                        val fileManagerPackages = listOf(
+                                            "com.sec.android.app.myfiles",
+                                            "com.google.android.apps.nbu.files",
+                                            "com.mi.android.globalFileexplorer",
+                                            "com.oneplus.filemanager",
+                                            "com.coloros.filemanager",
+                                            "com.oplus.filemanager",
+                                            "com.vivo.easyshare",
+                                            "com.android.fileexplorer"
+                                        )
+
+                                        var opened = false
+
+                                        // 1. Samsung My Files direct folder path intent (works for both Downloads and primary custom folders)
+                                        if (realFolderPath != null) {
+                                            val samsungIntent = Intent("samsung.myfiles.intent.action.LAUNCH_MY_FILES").apply {
+                                                putExtra("samsung.myfiles.intent.extra.START_PATH", realFolderPath)
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             }
-                                        val opened = folderUri != null && runCatching {
-                                            startActivity(
-                                                Intent(Intent.ACTION_VIEW)
-                                                    .setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
-                                                    .addFlags(
+                                            opened = runCatching { startActivity(samsungIntent) }.isSuccess
+                                        }
+
+                                        // 2. Open exact folder URI directly in Google Files / OEM file managers
+                                        if (!opened && folderUri != null) {
+                                            for (pkg in fileManagerPackages) {
+                                                val dirIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                    setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                                                    setPackage(pkg)
+                                                    addFlags(
                                                         Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                                             Intent.FLAG_ACTIVITY_NEW_TASK
                                                     )
-                                            )
-                                        }.isSuccess
+                                                }
+                                                if (runCatching { startActivity(dirIntent) }.isSuccess) {
+                                                    opened = true
+                                                    break
+                                                }
+                                            }
+                                        }
+
+                                        // 3. System directory viewer (opens the exact folder in DocumentsUI / Files rather than dropping to home screen)
+                                        if (!opened && folderUri != null) {
+                                            opened = runCatching {
+                                                startActivity(
+                                                    Intent(Intent.ACTION_VIEW)
+                                                        .setDataAndType(folderUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                                                        .addFlags(
+                                                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                                Intent.FLAG_ACTIVITY_NEW_TASK
+                                                        )
+                                                )
+                                            }.isSuccess
+                                        }
+
+                                        // 4. Final fallback: launch file manager app or system Downloads
+                                        if (!opened) {
+                                            val launchFileManager = fileManagerPackages
+                                                .asSequence()
+                                                .mapNotNull { packageManager.getLaunchIntentForPackage(it) }
+                                                .firstOrNull()
+                                            opened = launchFileManager != null && runCatching {
+                                                startActivity(launchFileManager.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            }.isSuccess
+                                        }
                                         if (!opened) {
                                             runCatching {
                                                 startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
@@ -932,7 +1037,7 @@ class MainActivity : ComponentActivity() {
                                             withContext(Dispatchers.Main) {
                                                 Toast.makeText(
                                                     this@MainActivity,
-                                                    if (result.isSuccess) "Exported to Downloads/Morphe Helper"
+                                                    if (result.isSuccess) "Exported to Downloads/helper-for-morphe"
                                                     else "Export failed: ${result.exceptionOrNull()?.message}",
                                                     Toast.LENGTH_SHORT
                                                 ).show()
@@ -1035,6 +1140,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Folder (relative to external storage) a Downloads copy actually lives in. */
+    private fun savedDownloadsRelativePath(uri: Uri): String {
+        val default = downloadsCopyRelativePath()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            uri.authority != android.provider.MediaStore.AUTHORITY
+        ) return default
+        return runCatching {
+            contentResolver.query(
+                uri,
+                arrayOf(android.provider.MediaStore.MediaColumns.RELATIVE_PATH),
+                null,
+                null,
+                null
+            )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull()?.trim('/')?.takeIf { it.isNotBlank() } ?: default
+    }
+
     override fun onResume() {
         super.onResume()
         installedPackageRefreshToken++
@@ -1082,10 +1204,12 @@ class MainActivity : ComponentActivity() {
             installedPackageRefreshToken++
             return
         }
+        val previousRequest = request
         request = HelperRequest.from(intent)?.withDeviceDpi(
             resources.displayMetrics.densityDpi,
             helperSettings.preferDensitySpecificVariants
-        )
+        )?.withRunningFormFactor(runningDeviceFormFactor(this))
+        retireFastModeForReplacedRequest(previousRequest, request)
         requestResetToken++
         startRequestLog(request)
         val activeRequest = request
@@ -1138,7 +1262,9 @@ class MainActivity : ComponentActivity() {
                             fallbackCandidate = resolved.fallbackCandidate
                         )
                     }
-                    ?: ResolveState.Done(resolved.candidates)
+                    // A source that cannot tell a TV, watch or car build from the phone
+                    // build says so on its cards; phone and older requests are unchanged.
+                    ?: ResolveState.Done(activeRequest.withFormFactorCaveats(resolved.candidates))
             recordResolveState(source, option, state)
             updateResolveState(source, option, state)
         }
@@ -1251,6 +1377,9 @@ class MainActivity : ComponentActivity() {
         autoRetryTarget = null
         fastModeActive = true
         fastModeQueue = sources.toMutableList()
+        fastModeRunId++
+        anyLookupCompleted = false
+        anyLookupFailed = false
         failedAttempts = emptySet()
         lastFailureMessage = null
         lastFailureOption = null
@@ -1738,10 +1867,16 @@ class MainActivity : ComponentActivity() {
             }
         lookup.exceptionOrNull()
             ?.takeIf { it is SourceAppNotFoundException }
-            ?.let {
+            ?.let { notFound ->
                 return ResolveOutcome(
                     candidates = emptyList(),
-                    notFoundMessage = "no listing for ${request.packageName}"
+                    // A listed build the source does not host says why, so the log does
+                    // not read as if the app were missing from the source.
+                    notFoundMessage = if (notFound is SourceNotHostedException) {
+                        notFound.message ?: "listed but not hosted"
+                    } else {
+                        "no listing for ${request.packageName}"
+                    }
                 )
             }
         lookup.exceptionOrNull()?.let { error ->
@@ -1945,7 +2080,8 @@ class MainActivity : ComponentActivity() {
         option = CandidateOption.LATEST,
         directDownload = false,
         versionStatus = VersionStatus.LATEST,
-        formatMatches = true
+        formatMatches = true,
+        note = playStoreOtherDeviceNote(request)
     )
 
     private fun downloadAndReturn(candidate: DownloadCandidate) {
@@ -1992,7 +2128,8 @@ class MainActivity : ComponentActivity() {
                 candidate = pending.candidate,
                 settings = pending.settings,
                 requestIntentExtras = intent.getExtras(),
-                fastMode = fastModeActive
+                fastMode = fastModeActive,
+                callerTaskId = if (callingActivity != null) taskId else -1
             )
         )
         startForegroundService(
@@ -2000,11 +2137,12 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    private fun cancelDownload() {
+    private fun cancelDownload(onlyEpoch: Long? = null) {
         appendLog("Cancelling download…", LogLevel.Warning)
         runCatching {
             startService(
                 Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL_DOWNLOAD)
+                    .apply { onlyEpoch?.let { putExtra(EXTRA_CANCEL_EPOCH, it) } }
             )
         }.onFailure {
             appendLog("Could not cancel the download.", LogLevel.Error)
@@ -2350,9 +2488,23 @@ class MainActivity : ComponentActivity() {
         // Walk whatever the user has enabled globally; sources that cannot
         // deliver a direct APK (Play/Aurora links, captcha-gated services)
         // simply resolve to nothing and the walk moves on.
+        // For a TV, Wear OS or car build, sources that can ask for that build go first;
+        // the rest keep the user's order behind them. Unchanged for every other request.
+        val formFactorBlind = request.formFactorBlindSources()
         fastModeQueue = helperSettings.orderedSources
             .filter { it !in effectiveDisabledSources }
+            .sortedBy { it in formFactorBlind }
             .toMutableList()
+        fastModeRunId++
+        val runId = fastModeRunId
+        anyLookupCompleted = false
+        anyLookupFailed = false
+        if (formFactorBlind.isNotEmpty()) {
+            appendLog(
+                "Fast Mode: trying sources that can pick a ${request.formFactor?.label} build first.",
+                LogLevel.Info
+            )
+        }
         if (policy == FastModePolicy.ALWAYS_ASK) {
             appendLog("Fast Mode: asking which version to fetch.", LogLevel.Info)
             val gate = CompletableDeferred<FastModePolicy?>()
@@ -2372,7 +2524,7 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch {
                 val chosen = gate.await()
                 fastModeVersionDecision = null
-                if (!fastModeActive || chosen == null) return@launch
+                if (!isCurrentFastModeRun(runId) || chosen == null) return@launch
                 fastModeRunPolicy = chosen
                 appendLog("Fast Mode: resolving ${chosen.name.lowercase(Locale.US)} version.", LogLevel.Info)
                 uiState = UiState.FastMode(FastModeProgress(detail = "Auto-searching sources…"))
@@ -2394,7 +2546,15 @@ class MainActivity : ComponentActivity() {
         fastModeVersionDecision?.complete(policy)
     }
 
+    /**
+     * A run started under [runId] still owns Fast Mode. A newer request or run replaces the
+     * queue and bumps the id; an older loop resuming from a lookup must then stop without
+     * touching the new run's state, prefetch or screen.
+     */
+    private fun isCurrentFastModeRun(runId: Int) = fastModeActive && fastModeRunId == runId
+
     private suspend fun fastModeRun(request: HelperRequest, policy: FastModePolicy) {
+        val runId = fastModeRunId
         sourcePrefetch.start(
             request,
             preflightApkCube = fastModeQueue
@@ -2408,7 +2568,8 @@ class MainActivity : ComponentActivity() {
                 fastModeNext(request)
             }
         } finally {
-            sourcePrefetch.cancel()
+            // A newer run has its own prefetch; leave it running.
+            if (fastModeRunId == runId) sourcePrefetch.cancel()
         }
     }
 
@@ -2445,6 +2606,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * A new Morphe request for another device type replaces the one a Fast Mode run, source
+     * switch or download was working for. That file can no longer be handed back (see
+     * belongsToCurrentSession), so stop the run instead of leaving it marked active, which
+     * would keep the new request from starting its own. A download already in flight is
+     * cancelled and its events ignored. Any other replacement keeps the earlier behaviour.
+     */
+    private fun retireFastModeForReplacedRequest(previous: HelperRequest?, next: HelperRequest?) {
+        // Only a change of device type: requests without one (older Morphe Manager) and
+        // phone requests keep the behaviour they had before form factors existed.
+        if (previous == null || next == null || next.pendingFormFactor == previous.pendingFormFactor) return
+        // A pending source switch has already cleared fastModeActive, and a manual download
+        // never set it, but their downloads still belong to the old request.
+        val oldWorkRunning = fastModeActive || autoRetryActive || pendingSwitchSource != null ||
+            DownloadJobManager.activeJob != null
+        if (!oldWorkRunning) return
+        appendLog(
+            "Stopped the download work for the previous request: a request for another " +
+                "device type replaced it.",
+            LogLevel.Info
+        )
+        // A source switch asked for the old download must not start when that download's
+        // cancellation arrives: it would run for the new request.
+        pendingSwitchJob?.cancel()
+        pendingSwitchJob = null
+        pendingSwitchSource = null
+        pendingSwitchTarget = null
+        pendingSwitchOption = null
+        // Its file cannot answer the new request, so stop the download. Its events keep the
+        // same epoch until a new download starts; remember it so none of them (progress,
+        // failure, cancellation) can touch the new request's run or screen.
+        DownloadJobManager.activeJob?.let { job ->
+            retiredDownloadEpoch = job.epoch
+            // Only this download: a newer one may start before the service handles it.
+            cancelDownload(onlyEpoch = job.epoch)
+        }
+        sourcePrefetch.cancel()
+        fastModeActive = false
+        fastModeQueue = null
+        fastModeDecision?.complete(null)
+        fastModeDecision = null
+        fastModeVersionDecision?.complete(null)
+        fastModeVersionDecision = null
+        autoRetryActive = false
+        autoRetryQueue = null
+        autoRetryTarget = null
+    }
+
+    /** True for a terminal event from the download of a request a newer request replaced. */
+    private fun isRetiredDownload(epoch: Long): Boolean =
+        retiredDownloadEpoch != null && epoch == retiredDownloadEpoch
+
     private fun fastModeChoose(choice: FastModeChoice) {
         fastModeDecision?.complete(choice)
     }
@@ -2475,26 +2688,36 @@ class MainActivity : ComponentActivity() {
      * APKCube's downloader page can already say it has no match. In that case
      * skip the source entirely instead of opening its WebView. A missing or
      * uncertain preflight result keeps the normal WebView path.
+     *
+     * Side-effect free: the probe can suspend, so the caller records the miss
+     * only after confirming that its run is still the current one.
      */
-    private suspend fun skipApkCubeIfPreflightFoundNoMatch(
+    private suspend fun apkCubePreflightFoundNoMatch(
+        request: HelperRequest,
+        source: DownloadSource
+    ): Boolean {
+        if (source != DownloadSource.APK_CUBE) return false
+        return sourcePrefetch.takeApkCubeNoMatch(request)
+    }
+
+    private fun recordApkCubePreflightMiss(
         request: HelperRequest,
         source: DownloadSource,
         option: CandidateOption
-    ): Boolean {
-        if (source != DownloadSource.APK_CUBE) return false
-        if (!sourcePrefetch.takeApkCubeNoMatch(request)) return false
+    ) {
         val reason = "no listing for ${request.packageName} (APKCube preflight)"
         SourceNegativeCache.recordNotFound(this, source, request, option, reason)
         appendLog("Fast Mode: APKCube preflight found no match; skipping WebView.", LogLevel.Info)
         recordFailedAttempt(source, option)
-        return true
     }
 
     private suspend fun fastModeNext(request: HelperRequest) {
         val queue = fastModeQueue ?: return
+        val runId = fastModeRunId
         while (queue.isNotEmpty()) {
-            // The user may have cancelled while a source was resolving.
-            if (!fastModeActive) return
+            // The user may have cancelled, or a new request replaced this run, while a
+            // source was resolving.
+            if (!isCurrentFastModeRun(runId)) return
             val source = queue.removeAt(0)
             val cachedMiss = SourceNegativeCache.get(
                 this,
@@ -2508,9 +2731,15 @@ class MainActivity : ComponentActivity() {
                     LogLevel.Info
                 )
                 recordFailedAttempt(source, CandidateOption.REQUESTED)
+                // A known miss is an answer: the source was checked, it just lacks the build.
+                anyLookupCompleted = true
                 continue
             }
-            if (skipApkCubeIfPreflightFoundNoMatch(request, source, CandidateOption.REQUESTED)) {
+            val apkCubeMiss = apkCubePreflightFoundNoMatch(request, source)
+            if (!isCurrentFastModeRun(runId)) return
+            if (apkCubeMiss) {
+                recordApkCubePreflightMiss(request, source, CandidateOption.REQUESTED)
+                anyLookupCompleted = true
                 continue
             }
             appendLog("Fast Mode: checking ${source.label} for ${request.requestedVersionLabel}...")
@@ -2519,9 +2748,11 @@ class MainActivity : ComponentActivity() {
             )
             val result = withContext(Dispatchers.IO) {
                 runSourceLookup { fastModeFindCandidate(request, source) }
-                    .getOrDefault(FastModeFindResult.None)
+                    .getOrElse { error -> FastModeFindResult.Failed(sourceFailureMessage(source, error)) }
             }
-            if (!fastModeActive) return
+            if (!isCurrentFastModeRun(runId)) return
+            // Play has no parser: its link is for the user to follow and checks nothing.
+            if (result !is FastModeFindResult.Failed && source in parsers) anyLookupCompleted = true
             when (result) {
                 is FastModeFindResult.Exact -> {
                     val candidate = result.candidate
@@ -2545,7 +2776,7 @@ class MainActivity : ComponentActivity() {
                         )
                         val decision = decisionGate.await()
                         fastModeDecision = null
-                        if (!fastModeActive || decision == null) return
+                        if (!isCurrentFastModeRun(runId) || decision == null) return
                         if (decision == FastModeChoice.USE) {
                             appendLog(
                                 "Fast Mode: opening ${source.label} to solve the captcha.",
@@ -2595,7 +2826,7 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                     val decision = decisionGate.await()
-                    if (!fastModeActive || decision == null) return
+                    if (!isCurrentFastModeRun(runId) || decision == null) return
                     if (decision == FastModeChoice.USE) {
                         appendLog(
                             "Fast Mode: using ${candidate.versionDisplay} from ${source.label} " +
@@ -2620,13 +2851,27 @@ class MainActivity : ComponentActivity() {
                     recordFailedAttempt(source, CandidateOption.REQUESTED)
                     appendLog("Fast Mode: no exact match on ${source.label}.", LogLevel.Info)
                 }
+                // A source that failed (Aurora's sign-in, a blocked page) is not the same as
+                // one without the build; say why before the loop moves on. Logged here, after
+                // the active check, so a cancelled run cannot write into a newer request's log.
+                is FastModeFindResult.Failed -> {
+                    anyLookupFailed = true
+                    recordFailedAttempt(source, CandidateOption.REQUESTED)
+                    appendLog("Fast Mode: ${source.label}: ${result.message}", LogLevel.Warning)
+                }
             }
         }
+        if (!isCurrentFastModeRun(runId)) return
         fastModeActive = false
         fastModeQueue = null
-        val message = "No source had the exact version ${request.requestedVersionLabel}."
+        val summary = fastModeNoMatchSummary(
+            anyLookupCompleted,
+            anyLookupFailed,
+            request.requestedVersionLabel
+        )
+        val message = summary.message
         lastFailureMessage = message
-        appendLog("Fast Mode: no source had the exact version. Use the sources below.", LogLevel.Warning)
+        appendLog(summary.logLine, LogLevel.Warning)
         val activeRequest = request
         uiState = if (activeRequest != null) {
             UiState.FastMode(
@@ -2644,8 +2889,9 @@ class MainActivity : ComponentActivity() {
 
     private suspend fun fastModeNextLatest(request: HelperRequest) {
         val queue = fastModeQueue ?: return
+        val runId = fastModeRunId
         while (queue.isNotEmpty()) {
-            if (!fastModeActive) return
+            if (!isCurrentFastModeRun(runId)) return
             val source = queue.removeAt(0)
             val cachedMiss = SourceNegativeCache.get(
                 this,
@@ -2661,7 +2907,10 @@ class MainActivity : ComponentActivity() {
                 recordFailedAttempt(source, CandidateOption.LATEST)
                 continue
             }
-            if (skipApkCubeIfPreflightFoundNoMatch(request, source, CandidateOption.LATEST)) {
+            val apkCubeMiss = apkCubePreflightFoundNoMatch(request, source)
+            if (!isCurrentFastModeRun(runId)) return
+            if (apkCubeMiss) {
+                recordApkCubePreflightMiss(request, source, CandidateOption.LATEST)
                 continue
             }
 
@@ -2674,7 +2923,7 @@ class MainActivity : ComponentActivity() {
                     resolveSourceSection(request, source, CandidateOption.LATEST)
                 }.getOrNull()
             }
-            if (!fastModeActive) return
+            if (!isCurrentFastModeRun(runId)) return
             val candidates = outcome?.candidates.orEmpty()
             val best = fastModeLatestCandidate(request, candidates)
             if (best != null) {
@@ -2704,8 +2953,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
             recordFailedAttempt(source, CandidateOption.LATEST)
-            appendLog("Fast Mode: no newer latest on ${source.label}.", LogLevel.Info)
+            val failure = outcome?.errorMessage?.takeIf { candidates.isEmpty() }
+            if (failure != null) {
+                appendLog("Fast Mode: ${source.label}: $failure", LogLevel.Warning)
+            } else {
+                appendLog("Fast Mode: no newer latest on ${source.label}.", LogLevel.Info)
+            }
         }
+        if (!isCurrentFastModeRun(runId)) return
         fastModeActive = false
         fastModeQueue = null
         val message = "No source offered a newer version than ${request.requestedVersionLabel}."
@@ -2767,7 +3022,10 @@ class MainActivity : ComponentActivity() {
             .filter { (_, candidate) ->
                 // Synthetic fallback web links are for manual browsing, not automated
                 // Fast Mode. A resolved captcha candidate can share that URL and stays.
+                // A web search (Morphe's resolver has no page for the build) is not a
+                // captcha: there is nothing to solve, so Fast Mode moves on.
                 !candidate.syntheticFallback &&
+                    !candidate.opensOnlyWebSearch &&
                     (candidate.directDownload || candidate.captchaUrl != null) &&
                     request.matchesRequestedVersionStrict(candidate)
             }
@@ -2809,10 +3067,24 @@ class MainActivity : ComponentActivity() {
                 reason
             )
         }
+        // Returned, not logged: the caller logs it once it knows the run is still active.
+        outcome.errorMessage?.takeIf { outcome.candidates.isEmpty() }?.let { message ->
+            return FastModeFindResult.Failed(message)
+        }
         return FastModeFindResult.None
     }
 
     private fun handleDownloadEvent(event: DownloadJobManager.Event?) {
+        // Progress and status updates carry no epoch. While no download has started since a
+        // replaced request's download was retired, any such update is that download's.
+        if (retiredDownloadEpoch == DownloadJobManager.currentEpoch &&
+            event != null &&
+            event !is DownloadJobManager.Event.Completed &&
+            event !is DownloadJobManager.Event.Failed &&
+            event !is DownloadJobManager.Event.Cancelled
+        ) {
+            return
+        }
         when (event) {
             null -> Unit
             is DownloadJobManager.Event.Paused -> {
@@ -3030,6 +3302,10 @@ class MainActivity : ComponentActivity() {
                 // the owner processes the event swallows it).
                 val failedRequest = request
                 if (failedRequest == null || event.candidate.packageName != failedRequest.packageName) return
+                if (isRetiredDownload(event.epoch)) {
+                    appendLog("Ignoring a failure from the previous request's download: ${event.message}", LogLevel.Info)
+                    return
+                }
                 appendLog(event.message, LogLevel.Error)
                 if (autoRetryActive) {
                     recordFailedAttempt(event.candidate.source, event.candidate.option)
@@ -3191,6 +3467,10 @@ class MainActivity : ComponentActivity() {
                 // the owner processes the event swallows it).
                 val cancelledRequest = request
                 if (cancelledRequest == null || event.candidate.packageName != cancelledRequest.packageName) return
+                if (isRetiredDownload(event.epoch)) {
+                    appendLog("The previous request's download was cancelled.", LogLevel.Info)
+                    return
+                }
                 appendLog("Download cancelled.", LogLevel.Warning)
                 autoRetryActive = false
                 autoRetryQueue = null
@@ -3240,18 +3520,24 @@ class MainActivity : ComponentActivity() {
      * never gets an offer.
      */
     private fun offerExistingDownloadIfPresent(request: HelperRequest) {
-        if (request.callerPackage.isEmpty() || request.requestedVersionName == null) return
+        if (request.callerPackage.isEmpty() || request.requestedVersionName == null) {
+            reuseOffer = null
+            return
+        }
         val existing = DownloadHistoryStore.entries(applicationContext)
             .filter { history ->
                 history.packageName == request.packageName &&
-                    request.matchesRequestedVersion(history.versionName, null)
+                    request.matchesRequestedVersion(history.versionName, null) &&
+                    // A phone APK must not be offered for a TV request, nor the reverse.
+                    history.fitsFormFactorOf(request)
             }
-            // The same file may be recorded twice (cache copy + Downloads
-            // copy); show each distinct file once, newest record first.
-            .distinctBy { it.fileName }
+            // Keep distinct URIs across storage locations (Internal, Downloads, Custom)
+            // so the user can choose which location's copy to hand off.
+            .distinctBy { it.uri }
             .filter { entry -> historyFileExists(entry) }
             .map { entry -> ReuseOption(entry, historyFileSize(entry)) }
-        if (existing.isNotEmpty()) reuseOffer = existing
+        // Replace any offer left from an earlier request, even with nothing.
+        reuseOffer = existing.takeIf { it.isNotEmpty() }
     }
 
     private fun historyFileExists(entry: DownloadHistoryEntry): Boolean {
@@ -3281,6 +3567,19 @@ class MainActivity : ComponentActivity() {
         reuseOffer = null
         val request = request ?: return
         val entry = option.entry
+        if (entry.packageName != request.packageName || !entry.fitsFormFactorOf(request)) {
+            appendLog("That earlier download does not fit this request; not reusing it.", LogLevel.Warning)
+            return
+        }
+        // The offer was captured when the request arrived; a download since then may have
+        // replaced the file and dropped this record. Hand it off only if it is still there.
+        val stillRecorded = DownloadHistoryStore.entries(this).any {
+            it.uri == entry.uri && it.timestamp == entry.timestamp
+        }
+        if (!stillRecorded) {
+            appendLog("That earlier download has been replaced since; not reusing it.", LogLevel.Warning)
+            return
+        }
         appendLog(
             "Reusing previously downloaded ${entry.fileName} for ${request.packageName} " +
                 "instead of re-downloading.",
@@ -3296,10 +3595,18 @@ class MainActivity : ComponentActivity() {
             versionName = entry.versionName,
             sourceName = entry.sourceName,
             requestPackage = request.packageName,
-            callerPackage = request.callerPackage
+            callerPackage = request.callerPackage,
+            formFactor = request.pendingFormFactor
         )
         DownloadJobManager.persistPendingResult(pending, applicationContext)
         deliverResult(pending)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (DownloadJobManager.liveHelperTaskId == taskId) {
+            DownloadJobManager.liveHelperTaskId = -1
+        }
     }
 
     private fun deliverResult(pending: PendingDownloadResult): Boolean {
@@ -3330,40 +3637,13 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun shareHistoryEntry(entry: DownloadHistoryEntry) {
-        val uri = Uri.parse(entry.uri)
-        val share = Intent(Intent.ACTION_SEND).apply {
-            type = fileNameMimeType(entry.fileName)
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newUri(contentResolver, entry.fileName, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        runCatching {
-            startActivity(Intent.createChooser(share, "Share ${entry.fileName}"))
-        }.onFailure {
-            appendLog("Could not share ${entry.fileName}.", LogLevel.Warning)
-        }
-    }
-
-    private fun openHistoryEntry(entry: DownloadHistoryEntry) {
-        val uri = Uri.parse(entry.uri)
-        val open = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, fileNameMimeType(entry.fileName))
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        runCatching {
-            startActivity(open)
-        }.onFailure {
-            appendLog("Could not open ${entry.fileName}.", LogLevel.Warning)
-        }
-    }
-
     private suspend fun returnPreparedFile(
         request: HelperRequest,
         candidate: DownloadCandidate,
         file: File,
         settings: HelperSettings
     ) {
+        val formFactorMismatch = withContext(Dispatchers.IO) { fileMissesFormFactorOf(request, file) }
         val handoff = withContext(Dispatchers.IO) {
             var prepared = prepareDownloadHandoff(file, settings)
             val canGrant = runCatching {
@@ -3380,7 +3660,14 @@ class MainActivity : ComponentActivity() {
                 )
                 prepared = cacheHandoff(file)
             }
-            recordHandOff(request, candidate, file, prepared.uri)
+            recordHandOff(
+                request,
+                candidate,
+                file,
+                prepared.uri,
+                storage = prepared.location,
+                isCached = !prepared.savedCopy && settings.downloadRetention == dev.rushi.apkdownloadhelper.storage.DownloadRetention.AFTER_HANDOFF
+            )
             prepared
         }
         val pending = PendingDownloadResult(
@@ -3390,7 +3677,9 @@ class MainActivity : ComponentActivity() {
             versionName = candidate.versionName,
             sourceName = candidate.source.label,
             requestPackage = request.packageName,
-            callerPackage = request.callerPackage
+            callerPackage = request.callerPackage,
+            formFactor = request.pendingFormFactor,
+            formFactorMismatch = formFactorMismatch
         )
         DownloadJobManager.persistPendingResult(pending, applicationContext)
         scheduleHandoffCleanup(file, handoff, settings)
@@ -3451,6 +3740,11 @@ class MainActivity : ComponentActivity() {
 
     private fun returnInstalledApp(candidate: DownloadCandidate) {
         val activeRequest = request ?: return
+        if (activeRequest.targetsOtherDevice) {
+            // The app installed here is this device's build, not the one Morphe asked for.
+            appendLog("The installed app is this device's build, not a ${activeRequest.formFactor?.label} build.", LogLevel.Warning)
+            return
+        }
         if (!isPackageInstalled(candidate.packageName)) {
             appendLog("${candidate.packageName} is not installed yet.", LogLevel.Warning)
             installedPackageRefreshToken++
