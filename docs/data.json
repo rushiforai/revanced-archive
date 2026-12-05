@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04 12:47 UTC",
+  "generatedAt": "2026-12-05 06:07 UTC",
   "configFile": "Revanced_archive_config_v1.json",
   "configVersion": 1,
   "repoCount": 126,
@@ -10680,8 +10680,8 @@
       "createdDate": "2026-07-23",
       "updatedDate": "2026-07-23",
       "latestChanges": {
-        "title": "1.12.0 (2026-12-04)",
-        "date": "2026-12-04",
+        "title": "1.12.0 (2026-12-05)",
+        "date": "2026-12-05",
         "items": [
           {
             "category": "\u2728 New Features",
@@ -16333,8 +16333,8 @@
       ],
       "patches": [
         "Disable PairIP DRM",
-        "Unlock Premium",
-        "Unlock premium"
+        "Unlock premium",
+        "Unlock Premium"
       ],
       "patchDetails": [
         {
@@ -16342,12 +16342,12 @@
           "description": "Disables PairIP signature verification and Google Play LVL license check. Required for the app to launch after re-signing."
         },
         {
-          "name": "Unlock Premium",
-          "description": "Unlocks all premium features by forcing the premium state to true in the purchase manager."
-        },
-        {
           "name": "Unlock premium",
           "description": "Unlocks all AT4K premium features by forcing the premium status to true."
+        },
+        {
+          "name": "Unlock Premium",
+          "description": "Unlocks all premium features by forcing the premium state to true in the purchase manager."
         }
       ],
       "versions": [
@@ -33103,8 +33103,8 @@
       ],
       "patches": [
         "Disable analytics",
-        "Disable telemetry",
         "Disable Telemetry",
+        "Disable telemetry",
         "Disable update check",
         "Enable premium features",
         "GMS sign-in bypass",
@@ -33148,11 +33148,11 @@
           "description": "Suppresses Truecaller's CleverTap behavioural event tracking to prevent user-activity telemetry."
         },
         {
-          "name": "Disable telemetry",
+          "name": "Disable Telemetry",
           "description": "Disables AppStartTracker and other telemetry points."
         },
         {
-          "name": "Disable Telemetry",
+          "name": "Disable telemetry",
           "description": "Disables AppStartTracker and other telemetry points."
         },
         {
@@ -61270,17 +61270,17 @@
         }
       ],
       "patches": [
-        "Unlock Premium",
-        "Unlock premium"
+        "Unlock premium",
+        "Unlock Premium"
       ],
       "patchDetails": [
         {
-          "name": "Unlock Premium",
-          "description": "Unlocks all Monet Launcher premium features by forcing the billing cache to always report premium as active."
-        },
-        {
           "name": "Unlock premium",
           "description": "Unlocks Monet Premium."
+        },
+        {
+          "name": "Unlock Premium",
+          "description": "Unlocks all Monet Launcher premium features by forcing the billing cache to always report premium as active."
         }
       ],
       "versions": [
@@ -78015,17 +78015,17 @@
         }
       ],
       "patches": [
-        "Unlock Premium",
-        "Unlock premium"
+        "Unlock premium",
+        "Unlock Premium"
       ],
       "patchDetails": [
         {
-          "name": "Unlock Premium",
-          "description": "Forces the subscription gate to report an unlimited subscription, removing ads and the upgrade prompt. Constructs a minimal fake Purchase to prevent NPE/IOOB in call sites that dereference getProducts().get(0)."
-        },
-        {
           "name": "Unlock premium",
           "description": "Unlocks all regions. Removes ads and the upgrade button."
+        },
+        {
+          "name": "Unlock Premium",
+          "description": "Forces the subscription gate to report an unlimited subscription, removing ads and the upgrade prompt. Constructs a minimal fake Purchase to prevent NPE/IOOB in call sites that dereference getProducts().get(0)."
         }
       ],
       "versions": [
@@ -104163,8 +104163,8 @@
         "Video playback",
         "Video quality",
         "Visual preferences icons for YouTube",
-        "Voice over translation",
         "Voice Over Translation",
+        "Voice over translation",
         "Voice Over Translation (Yandex)",
         "Watch history",
         "Watch later button",
@@ -104914,12 +104914,12 @@
           "description": "Adds icons to specific preferences in the settings."
         },
         {
-          "name": "Voice over translation",
-          "description": "Adds additional voice over languages using text-to-speech synchronized to the video playback."
-        },
-        {
           "name": "Voice Over Translation",
           "description": "Adds an option to enable Yandex voice-over translation of video audio tracks."
+        },
+        {
+          "name": "Voice over translation",
+          "description": "Adds additional voice over languages using text-to-speech synchronized to the video playback."
         },
         {
           "name": "Voice Over Translation (Yandex)",
@@ -108719,8 +108719,8 @@
       "avatarUrl": "https://github.com/sjshb57.png?size=96",
       "patchCount": 4,
       "latestChanges": {
-        "title": "1.12.0 (2026-12-04)",
-        "date": "2026-12-04",
+        "title": "1.12.0 (2026-12-05)",
+        "date": "2026-12-05",
         "items": [
           {
             "category": "\u2728 New Features",
@@ -108740,7 +108740,7 @@
         },
         {
           "name": "Remove pairip protection",
-          "description": "Restores obfuscated strings and removes pairip bytecode protection.",
+          "description": "Restores Pairip strings and removes Pairip bytecode protection.",
           "default": false
         },
         {
