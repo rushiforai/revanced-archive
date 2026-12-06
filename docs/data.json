@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-05 06:07 UTC",
+  "generatedAt": "2026-12-06 05:35 UTC",
   "configFile": "Revanced_archive_config_v1.json",
   "configVersion": 1,
   "repoCount": 126,
   "appCount": 930,
-  "patchCount": 3645,
+  "patchCount": 3647,
   "universalPatchCount": 149,
   "hostCounts": {
     "github.com": 122,
@@ -686,23 +686,23 @@
       "webUrl": "https://github.com/andrewliang25/morphe-patches",
       "addUrl": "https://Revanced.software/add-source?github=andrewliang25/morphe-patches",
       "avatarUrl": "https://github.com/andrewliang25.png?size=96",
-      "patchCount": 62,
+      "patchCount": 63,
       "appCount": 2,
       "createdAt": 1785034852052,
       "updatedAt": 1785034852052,
       "createdDate": "2026-07-26",
       "updatedDate": "2026-07-26",
       "latestChanges": {
-        "title": "4.2.0 (2026-11-28)",
-        "date": "2026-11-28",
+        "title": "4.3.0 (2026-12-05)",
+        "date": "2026-12-05",
         "items": [
           {
             "category": "\u2728 New Features",
-            "text": "**LINE - Show who read messages:** show profile pictures in the \"Read by\" list"
+            "text": "**LINE - Hide OpenChat tab:** remove the OpenChat tab from the bottom bar (#284)"
           },
           {
             "category": "\ud83d\ude80 Updated App Support",
-            "text": "**LINE:** add support for LINE 26.19.0"
+            "text": "**LINE:** add support for LINE 26.19.2"
           }
         ]
       },
@@ -717,7 +717,7 @@
         {
           "name": "LINE",
           "packageName": "jp.naver.line.android",
-          "patchCount": 42,
+          "patchCount": 43,
           "iconUrl": "",
           "iconColor": "#06C755"
         }
@@ -1640,12 +1640,12 @@
       "createdDate": "2026-07-23",
       "updatedDate": "2026-07-23",
       "latestChanges": {
-        "title": "1.21.6 (2026-12-03)",
-        "date": "2026-12-03",
+        "title": "1.22.1 (2026-12-06)",
+        "date": "2026-12-06",
         "items": [
           {
-            "category": "\ud83d\ude80 Updated App Support",
-            "text": "**Pinterest:** support version 14.46.0"
+            "category": "\ud83d\udc1b Bug Fixes",
+            "text": "**ci:** copy git push retry helper to RUNNER_TEMP"
           }
         ]
       },
@@ -2309,19 +2309,31 @@
       "webUrl": "https://github.com/ch3thanhs/stylus",
       "addUrl": "https://Revanced.software/add-source?github=ch3thanhs/stylus",
       "avatarUrl": "https://github.com/ch3thanhs.png?size=96",
-      "patchCount": 11,
+      "patchCount": 12,
       "appCount": 4,
       "createdAt": 1784837694852,
       "updatedAt": 1784837694852,
       "createdDate": "2026-07-23",
       "updatedDate": "2026-07-23",
       "latestChanges": {
-        "title": "1.12.3 (2026-12-04)",
-        "date": "2026-12-04",
+        "title": "1.13.0 (2026-12-05)",
+        "date": "2026-12-05",
         "items": [
           {
+            "category": "\u2728 New Features",
+            "text": "**github:** add round splash icon patch"
+          },
+          {
+            "category": "\ud83d\udc1b Bug Fixes",
+            "text": "**ChatGPT:** Render bold and italic text with custom fonts"
+          },
+          {
+            "category": "\ud83d\udc1b Bug Fixes",
+            "text": "**ChatGPT:** Render combined bold and italic text with custom fonts"
+          },
+          {
             "category": "\ud83d\ude80 Updated App Support",
-            "text": "**GitHub:** Update app support to 1.286.0"
+            "text": "**ChatGPT:** Update app support to 1.2026.335"
           }
         ]
       },
@@ -2343,7 +2355,7 @@
         {
           "name": "GitHub",
           "packageName": "com.github.android",
-          "patchCount": 4,
+          "patchCount": 5,
           "iconUrl": "",
           "iconColor": "#181C20"
         },
@@ -8458,12 +8470,32 @@
       "createdDate": "2026-07-23",
       "updatedDate": "2026-07-23",
       "latestChanges": {
-        "title": "1.21.0 (2026-12-03)",
-        "date": "2026-12-03",
+        "title": "1.22.0 (2026-12-05)",
+        "date": "2026-12-05",
         "items": [
           {
+            "category": "\ud83d\udc1b Bug Fixes",
+            "text": "**Chess.com:** fall back to DoH IPv4 on Stockfish download timeouts"
+          },
+          {
+            "category": "\ud83d\udc1b Bug Fixes",
+            "text": "**Chess.com:** force android:extractNativeLibs=\"true\" for sidecar binaries"
+          },
+          {
+            "category": "\ud83d\udc1b Bug Fixes",
+            "text": "**Chess.com:** use SeekBar sliders for Stockfish depth and lines in QuickMenuDialog"
+          },
+          {
             "category": "\u2728 New Features",
-            "text": "**Chess.com:** show gestures and shortcuts on welcome screen"
+            "text": "**Chess.com:** add Speak Coordinates and Speak Notation TTS options"
+          },
+          {
+            "category": "\u2728 New Features",
+            "text": "**Chess.com:** add Stockfish Elo slider and UCI_Elo strength limit"
+          },
+          {
+            "category": "\u2728 New Features",
+            "text": "**Chess.com:** redesign QuickMenuDialog with tabbed layout and pill selectors"
           }
         ]
       },
@@ -16333,8 +16365,8 @@
       ],
       "patches": [
         "Disable PairIP DRM",
-        "Unlock premium",
-        "Unlock Premium"
+        "Unlock Premium",
+        "Unlock premium"
       ],
       "patchDetails": [
         {
@@ -16342,12 +16374,12 @@
           "description": "Disables PairIP signature verification and Google Play LVL license check. Required for the app to launch after re-signing."
         },
         {
-          "name": "Unlock premium",
-          "description": "Unlocks all AT4K premium features by forcing the premium status to true."
-        },
-        {
           "name": "Unlock Premium",
           "description": "Unlocks all premium features by forcing the premium state to true in the purchase manager."
+        },
+        {
+          "name": "Unlock premium",
+          "description": "Unlocks all AT4K premium features by forcing the premium status to true."
         }
       ],
       "versions": [
@@ -20942,12 +20974,24 @@
           "changelogUrl": "https://raw.githubusercontent.com/ch3thanhs/stylus/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/ch3thanhs.png?size=96",
           "latestChanges": {
-            "title": "1.12.3 (2026-12-04)",
-            "date": "2026-12-04",
+            "title": "1.13.0 (2026-12-05)",
+            "date": "2026-12-05",
             "items": [
               {
+                "category": "\u2728 New Features",
+                "text": "**github:** add round splash icon patch"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render bold and italic text with custom fonts"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render combined bold and italic text with custom fonts"
+              },
+              {
                 "category": "\ud83d\ude80 Updated App Support",
-                "text": "**GitHub:** Update app support to 1.286.0"
+                "text": "**ChatGPT:** Update app support to 1.2026.335"
               }
             ]
           },
@@ -21964,8 +22008,8 @@
       "patches": [
         "AMOLED dark theme",
         "Disable tracking",
-        "Unlock premium",
-        "Unlock Premium"
+        "Unlock Premium",
+        "Unlock premium"
       ],
       "patchDetails": [
         {
@@ -21977,12 +22021,12 @@
           "description": "Stops the Google Mobile Ads SDK from starting and reading the advertising ID."
         },
         {
-          "name": "Unlock premium",
-          "description": "Unlocks the HalfBlur effect."
-        },
-        {
           "name": "Unlock Premium",
           "description": "Unlock Premium Features in app."
+        },
+        {
+          "name": "Unlock premium",
+          "description": "Unlocks the HalfBlur effect."
         }
       ],
       "versions": [
@@ -26454,12 +26498,24 @@
           "changelogUrl": "https://raw.githubusercontent.com/ch3thanhs/stylus/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/ch3thanhs.png?size=96",
           "latestChanges": {
-            "title": "1.12.3 (2026-12-04)",
-            "date": "2026-12-04",
+            "title": "1.13.0 (2026-12-05)",
+            "date": "2026-12-05",
             "items": [
               {
+                "category": "\u2728 New Features",
+                "text": "**github:** add round splash icon patch"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render bold and italic text with custom fonts"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render combined bold and italic text with custom fonts"
+              },
+              {
                 "category": "\ud83d\ude80 Updated App Support",
-                "text": "**GitHub:** Update app support to 1.286.0"
+                "text": "**ChatGPT:** Update app support to 1.2026.335"
               }
             ]
           },
@@ -26481,7 +26537,7 @@
             }
           ],
           "versions": [
-            "1.2026.328"
+            "1.2026.335"
           ]
         }
       ],
@@ -26500,7 +26556,7 @@
         }
       ],
       "versions": [
-        "1.2026.328"
+        "1.2026.335"
       ],
       "iconColor": "#111111",
       "iconUrl": ""
@@ -26609,12 +26665,32 @@
           "changelogUrl": "https://raw.githubusercontent.com/PrathxmOp/Prathxm-Patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/PrathxmOp.png?size=96",
           "latestChanges": {
-            "title": "1.21.0 (2026-12-03)",
-            "date": "2026-12-03",
+            "title": "1.22.0 (2026-12-05)",
+            "date": "2026-12-05",
             "items": [
               {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**Chess.com:** fall back to DoH IPv4 on Stockfish download timeouts"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**Chess.com:** force android:extractNativeLibs=\"true\" for sidecar binaries"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**Chess.com:** use SeekBar sliders for Stockfish depth and lines in QuickMenuDialog"
+              },
+              {
                 "category": "\u2728 New Features",
-                "text": "**Chess.com:** show gestures and shortcuts on welcome screen"
+                "text": "**Chess.com:** add Speak Coordinates and Speak Notation TTS options"
+              },
+              {
+                "category": "\u2728 New Features",
+                "text": "**Chess.com:** add Stockfish Elo slider and UCI_Elo strength limit"
+              },
+              {
+                "category": "\u2728 New Features",
+                "text": "**Chess.com:** redesign QuickMenuDialog with tabbed layout and pill selectors"
               }
             ]
           },
@@ -30218,12 +30294,24 @@
           "changelogUrl": "https://raw.githubusercontent.com/ch3thanhs/stylus/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/ch3thanhs.png?size=96",
           "latestChanges": {
-            "title": "1.12.3 (2026-12-04)",
-            "date": "2026-12-04",
+            "title": "1.13.0 (2026-12-05)",
+            "date": "2026-12-05",
             "items": [
               {
+                "category": "\u2728 New Features",
+                "text": "**github:** add round splash icon patch"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render bold and italic text with custom fonts"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render combined bold and italic text with custom fonts"
+              },
+              {
                 "category": "\ud83d\ude80 Updated App Support",
-                "text": "**GitHub:** Update app support to 1.286.0"
+                "text": "**ChatGPT:** Update app support to 1.2026.335"
               }
             ]
           },
@@ -30250,6 +30338,10 @@
             {
               "name": "Force system font (including monospace)",
               "description": "Uses the device's system font for UI and monospace text."
+            },
+            {
+              "name": "Round splash icon",
+              "description": "Fixes the square GitHub splash screen icon on HyperOS/MIUI by using a self-contained circular icon."
             }
           ],
           "versions": [
@@ -30343,7 +30435,8 @@
         "GitHub \u2014 AMOLED comment surface (STUB)",
         "GitHub \u2014 AMOLED dark theme (STUB)",
         "GitHub \u2014 extended comment UX (STUB)",
-        "GitHub \u2014 telemetry strip (STUB)"
+        "GitHub \u2014 telemetry strip (STUB)",
+        "Round splash icon"
       ],
       "patchDetails": [
         {
@@ -30381,6 +30474,10 @@
         {
           "name": "GitHub \u2014 telemetry strip (STUB)",
           "description": "STUB: no-op Firebase Analytics logEvent/setUserProperty/setUserId. No network interception; water-only."
+        },
+        {
+          "name": "Round splash icon",
+          "description": "Fixes the square GitHub splash screen icon on HyperOS/MIUI by using a self-contained circular icon."
         }
       ],
       "versions": [
@@ -33103,8 +33200,8 @@
       ],
       "patches": [
         "Disable analytics",
-        "Disable Telemetry",
         "Disable telemetry",
+        "Disable Telemetry",
         "Disable update check",
         "Enable premium features",
         "GMS sign-in bypass",
@@ -33148,11 +33245,11 @@
           "description": "Suppresses Truecaller's CleverTap behavioural event tracking to prevent user-activity telemetry."
         },
         {
-          "name": "Disable Telemetry",
+          "name": "Disable telemetry",
           "description": "Disables AppStartTracker and other telemetry points."
         },
         {
-          "name": "Disable telemetry",
+          "name": "Disable Telemetry",
           "description": "Disables AppStartTracker and other telemetry points."
         },
         {
@@ -40308,12 +40405,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/browzomje/browzomje-patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/browzomje.png?size=96",
           "latestChanges": {
-            "title": "1.21.6 (2026-12-03)",
-            "date": "2026-12-03",
+            "title": "1.22.1 (2026-12-06)",
+            "date": "2026-12-06",
             "items": [
               {
-                "category": "\ud83d\ude80 Updated App Support",
-                "text": "**Pinterest:** support version 14.46.0"
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ci:** copy git push retry helper to RUNNER_TEMP"
               }
             ]
           },
@@ -41418,16 +41515,16 @@
           "changelogUrl": "https://raw.githubusercontent.com/andrewliang25/morphe-patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/andrewliang25.png?size=96",
           "latestChanges": {
-            "title": "4.2.0 (2026-11-28)",
-            "date": "2026-11-28",
+            "title": "4.3.0 (2026-12-05)",
+            "date": "2026-12-05",
             "items": [
               {
                 "category": "\u2728 New Features",
-                "text": "**LINE - Show who read messages:** show profile pictures in the \"Read by\" list"
+                "text": "**LINE - Hide OpenChat tab:** remove the OpenChat tab from the bottom bar (#284)"
               },
               {
                 "category": "\ud83d\ude80 Updated App Support",
-                "text": "**LINE:** add support for LINE 26.19.0"
+                "text": "**LINE:** add support for LINE 26.19.2"
               }
             ]
           },
@@ -56671,16 +56768,16 @@
           "changelogUrl": "https://raw.githubusercontent.com/andrewliang25/morphe-patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/andrewliang25.png?size=96",
           "latestChanges": {
-            "title": "4.2.0 (2026-11-28)",
-            "date": "2026-11-28",
+            "title": "4.3.0 (2026-12-05)",
+            "date": "2026-12-05",
             "items": [
               {
                 "category": "\u2728 New Features",
-                "text": "**LINE - Show who read messages:** show profile pictures in the \"Read by\" list"
+                "text": "**LINE - Hide OpenChat tab:** remove the OpenChat tab from the bottom bar (#284)"
               },
               {
                 "category": "\ud83d\ude80 Updated App Support",
-                "text": "**LINE:** add support for LINE 26.19.0"
+                "text": "**LINE:** add support for LINE 26.19.2"
               }
             ]
           },
@@ -56849,6 +56946,10 @@
               "description": "Removes the LINE TODAY (News) tab from the bottom bar."
             },
             {
+              "name": "[Tab] Hide OpenChat tab",
+              "description": "Removes the OpenChat tab from the bottom bar."
+            },
+            {
               "name": "[Tab] Hide Shopping tab",
               "description": "Removes the Shopping tab from the bottom bar, including Discover (\u901b\u901b) in Taiwan."
             },
@@ -56865,7 +56966,8 @@
             "26.16.0",
             "26.17.1",
             "26.18.2",
-            "26.19.0"
+            "26.19.0",
+            "26.19.2"
           ]
         }
       ],
@@ -56909,6 +57011,7 @@
         "[Premium] Hide premium unsend upsells",
         "[Premium] Unlock app icons",
         "[Tab] Hide LINE TODAY tab",
+        "[Tab] Hide OpenChat tab",
         "[Tab] Hide Shopping tab",
         "[Tab] Hide VOOM tab",
         "[Tab] Hide Wallet tab"
@@ -57071,6 +57174,10 @@
           "description": "Removes the LINE TODAY (News) tab from the bottom bar."
         },
         {
+          "name": "[Tab] Hide OpenChat tab",
+          "description": "Removes the OpenChat tab from the bottom bar."
+        },
+        {
           "name": "[Tab] Hide Shopping tab",
           "description": "Removes the Shopping tab from the bottom bar, including Discover (\u901b\u901b) in Taiwan."
         },
@@ -57087,7 +57194,8 @@
         "26.16.0",
         "26.17.1",
         "26.18.2",
-        "26.19.0"
+        "26.19.0",
+        "26.19.2"
       ],
       "iconColor": "#06C755",
       "iconUrl": ""
@@ -61270,17 +61378,17 @@
         }
       ],
       "patches": [
-        "Unlock premium",
-        "Unlock Premium"
+        "Unlock Premium",
+        "Unlock premium"
       ],
       "patchDetails": [
         {
-          "name": "Unlock premium",
-          "description": "Unlocks Monet Premium."
-        },
-        {
           "name": "Unlock Premium",
           "description": "Unlocks all Monet Launcher premium features by forcing the billing cache to always report premium as active."
+        },
+        {
+          "name": "Unlock premium",
+          "description": "Unlocks Monet Premium."
         }
       ],
       "versions": [
@@ -72666,12 +72774,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/browzomje/browzomje-patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/browzomje.png?size=96",
           "latestChanges": {
-            "title": "1.21.6 (2026-12-03)",
-            "date": "2026-12-03",
+            "title": "1.22.1 (2026-12-06)",
+            "date": "2026-12-06",
             "items": [
               {
-                "category": "\ud83d\ude80 Updated App Support",
-                "text": "**Pinterest:** support version 14.46.0"
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ci:** copy git push retry helper to RUNNER_TEMP"
               }
             ]
           },
@@ -72693,7 +72801,7 @@
             },
             {
               "name": "Disable ads",
-              "description": "Removes sponsored pins from the home, search, related and board feeds. Also carries the \"Hide product pins\" and \"Hide board modules in search\" filters, and the opt-in \"Hide video pins\" filter and the default-on \"Hide AI-labeled Pins\" filter, all switchable from the Morphe settings screen."
+              "description": "Removes sponsored pins from the home, search, related and board feeds. Also carries the \"Hide product pins\" and \"Hide board modules in search\" filters, the default-on \"Hide sponsored search terms\" filter, and the opt-in \"Hide video pins\" filter and the default-on \"Hide AI-labeled Pins\" filter, all switchable from the Morphe settings screen."
             },
             {
               "name": "Disable AppsFlyer tracking",
@@ -73041,7 +73149,7 @@
         },
         {
           "name": "Disable ads",
-          "description": "Removes sponsored pins from the home, search, related and board feeds. Also carries the \"Hide product pins\" and \"Hide board modules in search\" filters, and the opt-in \"Hide video pins\" filter and the default-on \"Hide AI-labeled Pins\" filter, all switchable from the Morphe settings screen."
+          "description": "Removes sponsored pins from the home, search, related and board feeds. Also carries the \"Hide product pins\" and \"Hide board modules in search\" filters, the default-on \"Hide sponsored search terms\" filter, and the opt-in \"Hide video pins\" filter and the default-on \"Hide AI-labeled Pins\" filter, all switchable from the Morphe settings screen."
         },
         {
           "name": "Disable Android Privacy Sandbox Ad Services",
@@ -78015,17 +78123,17 @@
         }
       ],
       "patches": [
-        "Unlock premium",
-        "Unlock Premium"
+        "Unlock Premium",
+        "Unlock premium"
       ],
       "patchDetails": [
         {
-          "name": "Unlock premium",
-          "description": "Unlocks all regions. Removes ads and the upgrade button."
-        },
-        {
           "name": "Unlock Premium",
           "description": "Forces the subscription gate to report an unlimited subscription, removing ads and the upgrade prompt. Constructs a minimal fake Purchase to prevent NPE/IOOB in call sites that dereference getProducts().get(0)."
+        },
+        {
+          "name": "Unlock premium",
+          "description": "Unlocks all regions. Removes ads and the upgrade button."
         }
       ],
       "versions": [
@@ -79951,8 +80059,8 @@
       ],
       "patches": [
         "AMOLED dark theme",
-        "Bypass Session Expiry",
-        "Bypass session expiry"
+        "Bypass session expiry",
+        "Bypass Session Expiry"
       ],
       "patchDetails": [
         {
@@ -79960,12 +80068,12 @@
           "description": "Replaces the light theme with a pure black dark theme. Requires Android 13 or later."
         },
         {
-          "name": "Bypass Session Expiry",
-          "description": "Kills session expiry dialogs"
-        },
-        {
           "name": "Bypass session expiry",
           "description": "Stops the session expired prompt and toast."
+        },
+        {
+          "name": "Bypass Session Expiry",
+          "description": "Kills session expiry dialogs"
         }
       ],
       "versions": [
@@ -97429,8 +97537,8 @@
         "Explain Google Drive errors",
         "Filter business chats",
         "GmsCore support",
-        "Hide ads",
         "Hide Ads",
+        "Hide ads",
         "Hide image remix",
         "Hide More screen items",
         "Hide navigation buttons",
@@ -97486,12 +97594,12 @@
           "description": "Signs in through GmsCore instead of Google Play Services. Google Drive backup and restore work only with this patch. Requires GmsCore to be installed."
         },
         {
-          "name": "Hide ads",
-          "description": "Hides ads in the chat list, the More screen, Explore, search and after calls."
-        },
-        {
           "name": "Hide Ads",
           "description": "Hides ad banners between chats."
+        },
+        {
+          "name": "Hide ads",
+          "description": "Hides ads in the chat list, the More screen, Explore, search and after calls."
         },
         {
           "name": "Hide image remix",
@@ -98778,8 +98886,8 @@
       ],
       "patches": [
         "Disable rating prompt",
-        "Unlock premium",
-        "Unlock Premium"
+        "Unlock Premium",
+        "Unlock premium"
       ],
       "patchDetails": [
         {
@@ -98787,12 +98895,12 @@
           "description": "Stops the Google Play rating prompt from appearing."
         },
         {
-          "name": "Unlock premium",
-          "description": "Unlocks premium, removes ads and the free session time limit."
-        },
-        {
           "name": "Unlock Premium",
           "description": ""
+        },
+        {
+          "name": "Unlock premium",
+          "description": "Unlocks premium, removes ads and the free session time limit."
         }
       ],
       "versions": [
@@ -100014,12 +100122,24 @@
           "changelogUrl": "https://raw.githubusercontent.com/ch3thanhs/stylus/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/ch3thanhs.png?size=96",
           "latestChanges": {
-            "title": "1.12.3 (2026-12-04)",
-            "date": "2026-12-04",
+            "title": "1.13.0 (2026-12-05)",
+            "date": "2026-12-05",
             "items": [
               {
+                "category": "\u2728 New Features",
+                "text": "**github:** add round splash icon patch"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render bold and italic text with custom fonts"
+              },
+              {
+                "category": "\ud83d\udc1b Bug Fixes",
+                "text": "**ChatGPT:** Render combined bold and italic text with custom fonts"
+              },
+              {
                 "category": "\ud83d\ude80 Updated App Support",
-                "text": "**GitHub:** Update app support to 1.286.0"
+                "text": "**ChatGPT:** Update app support to 1.2026.335"
               }
             ]
           },
@@ -104135,8 +104255,8 @@
         "Seekbar",
         "Seekbar components",
         "Series tracking",
-        "Set Transcript Cookies",
         "Set transcript cookies",
+        "Set Transcript Cookies",
         "Settings for YouTube",
         "Settings menu filter",
         "Shorts action buttons",
@@ -104802,11 +104922,11 @@
           "description": "Adds a series library to History with local progress and episode continuation. This patch works with YouTube 21.02 and newer."
         },
         {
-          "name": "Set Transcript Cookies",
+          "name": "Set transcript cookies",
           "description": "Adds an option to set Cookies in YouTube Transcript API requests."
         },
         {
-          "name": "Set transcript cookies",
+          "name": "Set Transcript Cookies",
           "description": "Adds an option to set Cookies in YouTube Transcript API requests."
         },
         {
