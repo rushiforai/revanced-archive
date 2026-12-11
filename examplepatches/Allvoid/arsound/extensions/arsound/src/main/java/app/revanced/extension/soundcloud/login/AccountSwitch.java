@@ -559,7 +559,6 @@ public final class AccountSwitch {
 
     private static void restart(Context context) {
         hideProgress();
-        Settings.flush();
         // Only from a screen the user is looking at: from the background the system does not start an activity, and the exit
         // would only end the process (and the music). The new account is in; the next start shows it.
         Activity activity = UpdateChecker.resumedActivity();
@@ -574,10 +573,17 @@ public final class AccountSwitch {
         Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
         if (launch == null) return;
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        MAIN.postDelayed(() -> {
-            from.startActivity(launch);
-            Runtime.getRuntime().exit(0);
-        }, 150);
+        // The settings are written before the process ends, off the main thread (this runs on it): a commit waits for the
+        // disk. The batched preferences too, and to the disk, not handed to apply(): exit(0) gives them neither their two
+        // seconds nor the time of an apply's write.
+        Utils.runOnBackgroundThread(() -> {
+            Settings.flush();
+            app.revanced.extension.soundcloud.shared.BatchedPreferences.flushAllNow();
+            MAIN.postDelayed(() -> {
+                from.startActivity(launch);
+                Runtime.getRuntime().exit(0);
+            }, 150);
+        });
     }
 
     // endregion

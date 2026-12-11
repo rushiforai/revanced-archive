@@ -115,6 +115,7 @@ public final class UpdateChecker {
     public static void onApplicationCreate(Application application) {
         app.revanced.extension.soundcloud.player.SleepTimer.onAppStart(application);
         app.revanced.extension.soundcloud.offline.NativeOffline.onAppStart(application);
+        app.revanced.extension.soundcloud.network.NetworkPatch.onApplicationCreate();
         app.revanced.extension.shared.Utils.runOnBackgroundThread(
                 () -> app.revanced.extension.soundcloud.branding.AppIcons.healIfNeeded(application));
         ScreenHooks hooks = screenHooks();
@@ -153,6 +154,8 @@ public final class UpdateChecker {
             }
         });
 
+        // The context is set at the start of onCreate (sharedExtensionPatch): a crash of the last run is queued now.
+        app.revanced.extension.soundcloud.debug.ErrorReports.onApplicationCreate(application);
     }
 
     /** The activity on screen, or null. */
@@ -226,10 +229,16 @@ public final class UpdateChecker {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+                // The release answer is a few kilobytes; a captive portal or a proxy could send anything.
+                if (output.size() > MAX_ANSWER_BYTES) throw new java.io.IOException("The answer of GitHub is too big");
+            }
             return output.toString("UTF-8");
         }
     }
+
+    private static final int MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 
     /** See {@link ReleaseVersion#compare}. */
     static int compareVersions(String first, String second) {
