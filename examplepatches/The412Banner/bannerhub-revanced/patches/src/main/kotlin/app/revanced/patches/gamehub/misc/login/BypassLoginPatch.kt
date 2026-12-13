@@ -196,11 +196,48 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 // Repo userId getter: h()→k() (q7e.k(): token.a trimmed, else profile.a — the only
 //   no-arg String method on q7e).
 // FakeAuthToken.java / FakeUserAccount.java letters updated to xuz / jqz.
-private const val AUTH_DECORATOR         = "Lh10;"
-private const val AUTH_IMPL              = "Lt62;"
-private const val AUTH_INTERFACE         = "Lm62;"
-private const val AUTH_TOKEN             = "Lxuz;"
-private const val GAME_LIB_REPO_USERID_METHOD = "k"
+//
+// 7.0.0 English (vc144, r8-map-id 0b9909f5…) — re-derived against the 7.0.0
+// apktool tree. The auth layer has the IDENTICAL 6.3.1 shape (interface method
+// names a..p, impl fields a..i, decorator fields a..g, same getter bodies);
+// only the letters moved:
+//   AUTH_INTERFACE  Lm62;→Luy1;  (smali_classes4/uy1.smali: abstract b/f/h/l/n/o()
+//                    StateFlow, defaults c()Z=n().getValue(), d()Lzh30;=h(),
+//                    i()Lxm30;=f(), k()Z = d()?.D, gate a(Lwqh;Function0)Z)
+//   AUTH_IMPL       Lt62;→Lbz1;  (smali_classes3/bz1.smali, implements Luy1;, ctor
+//                    (Lqg30;Lvz1;Lcz0;Lblz;)V; Lvz1; = the RoomDatabase token source
+//                    that builds createFlow("auth_token"); l/h/f/n read fields e/b/c/d)
+//   AUTH_DECORATOR  Lh10;→Lix;   (smali_classes4/ix.smali: implements Luy1; and takes
+//                    Luy1; in its ctor; l/h/f read e/b/c, n() = d:MutableStateFlow)
+//   AUTH_TOKEN      Lxuz;→Lxm30; ("UserToken(userId=", same 10-field ctor)
+//   USER model      Ljqz;→Lzh30; ("UserProfile(userId=", same 32 fields, .D = isGuest)
+//   GAME_LIB_REPO   Lq7e;→Luef;  (only ctor (GameLibraryDatabase, Luy1;, …))
+//   NAVIGATOR       Lw3n;→Lilp;  (only ctor (NavBackStack, Luy1;, …))
+//   PROFILE_MODEL   Lfar;→Ld3v;  ("ProfileTabModel(isLoggedIn=", 39 fields, copy
+//                    a(Ld3v;…II)Ld3v; with two flag ints)
+//   PROFILE_COLLECTOR Ljar;→Lf3v; (FlowCollector over d4v.p0; the isGuest-only copy
+//                    loads `const/16 v48, -0x3` + `const/16 v49, 0x1ff`, range
+//                    {v6 .. v49}, guest = v8 = start + 2 — the only -0x3 in f3v)
+// Repo userId getter renamed k()→g(). It is now located STRUCTURALLY (the repo's
+// only no-arg instance method returning String) instead of by name — see below.
+// The AppDatabase schema is unchanged (v20; user_account / auth_token DDL
+// byte-identical to 6.3.1), and the 7.0 PC Engine plugin (200, schema 50) still
+// builds its user/token flows from egggame.db via createFlow("user_account",
+// "auth_token") (plugin xjp/yx.java), so the DB seeder (FakeAccountDbSeeder) is
+// still required and still matches the schema.
+private const val AUTH_DECORATOR         = "Lix;"
+private const val AUTH_IMPL              = "Lbz1;"
+private const val AUTH_INTERFACE         = "Luy1;"
+@Suppress("unused")
+private const val AUTH_TOKEN             = "Lxm30;"
+
+// The ONE synthetic user id. Must equal FakeAuthToken.FAKE_USER_ID (which
+// FakeUserAccount, FakeAccountDbSeeder and the GOG helpers reuse): on 7.0 the
+// library read-key (h() profile .a), the library write-key (repo userId getter
+// below), the seeded user_account/auth_token rows AND the Game Library plugin's
+// user id (host capability Lhwi;: state().user_id = uy1.h().value?.a, write
+// calls check expected_user_id against uy1.d()?.a) all have to be this string.
+private const val FAKE_USER_ID = "99999"
 
 // Structural anchors — unobfuscated ctor parameter types, immune to R8 renaming.
 private const val GAME_LIB_DATABASE = "Lcom/xiaoji/egggame/game/database/GameLibraryDatabase;"
@@ -301,9 +338,10 @@ private const val FAKE_STATE_FLOW = "Lapp/revanced/extension/gamehub/login/FakeS
 // PROFILE_COLLECTOR Lhfk;→Ljar; (FlowCollector over sar.U, the ProfileTab VM's
 // MutableStateFlow<far>). Because -3 is a far more common literal than 0xFFFFFFD,
 // the emit() predicate below additionally requires an invoke of PROFILE_MODEL.a.
-private const val PROFILE_MODEL   = "Lfar;"
+// 7.0.0: Lfar;→Ld3v; / Ljar;→Lf3v; (see the 7.0.0 block above).
+private const val PROFILE_MODEL   = "Ld3v;"
 @Suppress("unused")
-private const val PROFILE_COLLECTOR = "Ljar;"
+private const val PROFILE_COLLECTOR = "Lf3v;"
 private const val GUEST_COPY_MASK = -3L
 // =========================================================================
 
@@ -605,12 +643,20 @@ val bypassLoginPatch = bytecodePatch(
                 parameterTypes[1].toString() == AUTH_INTERFACE
         }.definingClass
 
+        // 7.0.0: the getter was renamed again (6.3.1 k() → 7.0.0 g()). Its identity is
+        // structural — the repo's ONLY no-arg instance method returning String (it
+        // reads b:AUTH_INTERFACE → i() → token.a, else the profile id) — so match on
+        // that instead of the name. Exactly one such method exists on 6.3.1 and 7.0.0.
         firstMethod {
             definingClass == gameLibRepoClass &&
-                name == GAME_LIB_REPO_USERID_METHOD &&
                 parameterTypes.isEmpty() &&
-                returnType == "Ljava/lang/String;"
-        }.returnEarly("99999")
+                returnType == "Ljava/lang/String;" &&
+                !com.android.tools.smali.dexlib2.AccessFlags.STATIC.isSet(accessFlags) &&
+                implementation?.instructions?.any {
+                    it.opcode == Opcode.INVOKE_INTERFACE &&
+                        it.getReference<MethodReference>()?.definingClass == AUTH_INTERFACE
+                } == true
+        }.returnEarly(FAKE_USER_ID)
 
         // -----------------------------------------------------------------
         // AUTH_INTERFACE.f() — default method returning the auth-token
@@ -676,6 +722,53 @@ val bypassLoginPatch = bytecodePatch(
                 """,
             )
         }
+
+        // -----------------------------------------------------------------
+        // 7.0.0: token manager onTokenInvalid → no-op.
+        //
+        // On a 401 with an invalid token the host deletes the current auth_token
+        // row (7.0.0 La02;->b(Lru20;)Object: `DELETE FROM auth_token WHERE user_id
+        // = ?` via an Luu0; lambda, else `DELETE FROM auth_token` via Lmb;), which
+        // wipes the seeded synthetic token; the seeder only re-adds it within 60 s,
+        // and anything keyed on the session in between sees "no user". Return
+        // Unit at entry instead (the PC plugin's own copy, xjp/hy.b, is patched in
+        // our plugin build). The class is the only one whose ctor takes
+        // (AUTH_INTERFACE, <the token source AUTH_IMPL also takes>, …) — 7.0.0
+        // La02;-><init>(Luy1;Lvz1;Lowx;)V — and b is its 1-param method that reads
+        // AUTH_INTERFACE.i() and runs two DBUtil.performSuspending writes.
+        // 6.3.1 had the same in Ls72;->b(Lx0z;) (never patched there).
+        // -----------------------------------------------------------------
+        val tokenSource = firstMethod {
+            definingClass == AUTH_IMPL && name == "<init>" && parameterTypes.size >= 2
+        }.parameterTypes[1].toString()
+        val tokenManager = firstMethod {
+            name == "<init>" &&
+                parameterTypes.size == 3 &&
+                parameterTypes[0].toString() == AUTH_INTERFACE &&
+                parameterTypes[1].toString() == tokenSource
+        }.definingClass
+        firstMethod {
+            definingClass == tokenManager &&
+                parameterTypes.size == 1 &&
+                returnType == "Ljava/lang/Object;" &&
+                implementation?.instructions?.let { ins ->
+                    ins.any {
+                        it.opcode == Opcode.INVOKE_INTERFACE &&
+                            it.getReference<MethodReference>()?.let { r ->
+                                r.definingClass == AUTH_INTERFACE && r.name == "i"
+                            } == true
+                    } && ins.count {
+                        it.opcode == Opcode.INVOKE_STATIC &&
+                            it.getReference<MethodReference>()?.name == "performSuspending"
+                    } >= 2
+                } == true
+        }.addInstructions(
+            0,
+            """
+                sget-object v0, Lkotlin/Unit;->INSTANCE:Lkotlin/Unit;
+                return-object v0
+            """,
+        )
 
         // NAVIGATOR is still resolved (and asserted to exist) so that a future base
         // reshuffle that removes the navigator seam fails loudly here rather than

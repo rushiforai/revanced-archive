@@ -1,5 +1,105 @@
 # BannerHub ReVanced — GameHub 6.0 Port Progress Log
 
+## 2026-12-13 — pre16 tag fixed + v6 Explore file on the v7 Latest release (user "1 2 yes")
+
+- Tag v1.0.0-700-pre16 moved d4ec7161 → e6ef07ca (the built commit) via ref PATCH (release stays published + Latest, 13 assets kept); old target saved as refs/backup/20261213/tag-v1.0.0-700-pre16-before-retag.
+- v6's bh_explore.json (from v1.0.2-631, sha256 6c4c4d15…, version 1.0.2-631 / 631010002) uploaded to v1.0.0-700-pre16 → releases/latest/download/bh_explore.json serves the v6 file again; bh_explore_700.json still serves v7.
+- e5b2426: release.yml downloads bh_explore.json from the newest non-draft v6 release (tag v*-6NN) and attaches it, so later v7 releases keep v6 Explore working. Not yet run in CI.
+- Release description rewritten in plain words (8a31737 = template).
+
+## 2026-12-13 — v7 made Latest + default branch (user word "make it latest release and default branch")
+
+- Backups: refs/backup/20261213/gamehub-631-build-before-v7-default, refs/backup/20261213/gamehub-700-build-at-v7-default.
+- 0abc126: update-badges BADGE_BRANCH + README badge URLs → gamehub-700-build; badge run 49087770727 dispatched.
+- Repo default branch gamehub-631-build → gamehub-700-build.
+- Release v1.0.0-700-pre16: pre-release off, Latest on (v6 1.0.2-631 no longer Latest). releases/latest/download/bh_explore_700.json = 200.
+- Side effect: v6 apps read releases/latest/download/bh_explore.json → now 404 → they keep their cached/baked Explore copy (no live news). Fix option: attach v6's bh_explore.json to the v7 release (user word).
+- Open: tag v1.0.0-700-pre16 still on d4ec7161 (v6 code), move = user word.
+
+## 2026-12-13 — v7 beta pre-release v1.0.0-700-pre16 published (gamehub-700-build e6ef07ca; user go)
+
+**Run:** release.yml 49084503663 (version 1.0.0-700-pre16, stable + prerelease). Attempt 1 failed at Gradle plugin resolve (GitHub Packages did not serve app.revanced.patches 1.0.0-dev.11; same step green 20 min before) → re-run of failed jobs green: 9 variants + bh_explore_700.json + rvp files. Pre-release, Latest stays v6 1.0.2-631.
+
+**Checked:** Normal APK = same cert as v6/pre15, assets/bh_version.json 1.0.0-700-pre16 / 700010000, class count 58857 = pre15 (dex split differs, code commits identical since 3be3f7d).
+
+**Mistake:** tag v1.0.0-700-pre16 points at d4ec7161 (gamehub-631-build head = repo default branch), not the built e6ef07ca — the release step had no target_commitish. Fixed for future runs in ea30f31 (target_commitish = github.sha). Moving the pre16 tag = user word.
+
+## 2026-12-13 — v7 cleanup round (gamehub-700-build 364cec7; pre14 + pre15 device-proven on RM12) — not released
+
+**User decisions 12-13:** remove features GameHub 7 now has; recommended driver = latest rutabaga; "7 replaces 6 with a warning that it's still beta and should be installed separately".
+
+**Built:** GOG menu row / GOG Rust engine bundle / GOG activities / recording-audio settings activity `use = false`; Banner Tools = Vibration · Game ID · Overlay · Root · Components; Explore drops `gog` cards; Component Manager kept (GameHub 7 imports only DXVK/VKD3D/driver ZIPs, no translators — checked on device). Explore: v7 manifest asset `bh_explore_700.json` (release + reattach workflows), cache `bh_explore_cache_700.json`, prefs `bh_explore_700` (pre14 showed the 6.3.1 notes from releases/latest). README top + "What's new in v1.0.0-700" (feeds the in-app What's New) + beta / install-separately warning; release.yml notes rewritten for v7, title "BannerHub v7", new `prerelease` input (pre-release, never Latest).
+
+**Device (RM12):** pre14 — Banner Tools tiles open the right tools, landscape list popup has Banner Tools (7th row, scroll), Component Manager header below the status bar, Explore without GOG. pre15 (run 49082842338) — Explore What's New = v7 text.
+
+**Server (bannerhub-api feat/v7-plugin-200 7668768, deployed, not yet on main):** executeScript on /v7 + Qualcomm recommends rutabaga-26.11.17 (device-proven A850, 60 fps); v6 unchanged (live md5).
+
+## 2026-12-13 — ✅ BannerHub v7 device test round on the Red Magic 12 Pro (pre6 → pre12, gamehub-700-build 96858b4 = pre13) — DEVICE-PROVEN (RM12), not released
+
+**Why:** user order 12-12: hand over ONE working v7 APK (privacy, our API, login patched).
+
+**Device-proven (RM12, A850, Android 17; Normal variant banner.hub):**
+- Login-free start to the Library; Explore feed via the Worker; import PC game (.exe) via in-app picker.
+- PC games run: AIO Graphics Test DX11 60 fps (System driver; FEX), clean exit via sidebar Exit Game, 0 wine processes after, 0 FATAL; repeat + cold-start launches OK (pre8+). The pre6 "every launch after the first fails" (host `caller.a.invoke` → `Capability plugin preparation failed`) no longer reproduces from pre8 on (cause not proven; pre6 DebugTrace spammed a stack per FakeAuthToken call = half of all log lines).
+- PC Engine plugin auto-updated 201 → 202 from the Worker (bootstrap check OK).
+- Privacy: app + game TCP = only the Worker (Cloudflare) + image CDN; no XiaoJi host. Prefs: `privacy_product_experience_improvement=false`, `debug_steam_network_acceleration_enabled=false`, Firebase `measurement_enabled=false`, `non_personalized_ads=true`, datatransport queue empty.
+- Steam OS: Game Library 101 (served by the Worker) installs + Steam Big Picture sign-in screen loads (not signed in).
+- Banner Tools: Library long-press menu ✓; game-detail More Menu ✓ from pre12 (gear icon, dialog with 7 tools, Game ID tool OK).
+- Component Manager: zstd .wcp read by the bundled decoder; injected cross86 + injected Banners-AIO driver selectable (pre11) and USED by the game (process maps `runtime-components/v3/Cross86-…/cross86-arm64ec.dll` + the injected `libvulkan_freedreno.so`), 60 fps.
+
+**Fixes this round:** debug probes BH-BRIDGE (94cf1a7, 6fa995e); quiet DebugTrace fallback; gear icon (6e15cb3); Gin gateway `cv0.b` → Worker `/v7g` (d92aed9, new patch "Route GameHub gateway through BannerHub API"); runtime-store registration + insets (eeaf04a, helper agent); More-Menu row after `build()` (cc1727f: the pre-build insert was jumped over via the branch label on the build instruction); no red badge dot (96858b4).
+
+**Worker (bannerhub-api feat/v7-plugin-200, deployed 12-13):** `/v7g` signed gateway proxy (secret GIN_SIGN_KEY, generic identity, blocks presence socket / task-center / feature flags / accelerator), plugin 202 catalog, Game Library 101 for `plugin_name=gamelibrary` (was answered with pcengine-100-1), loading-tips/layout 7.0 calls → 7.0 passthrough.
+
+**Known / user decisions:** Community tab needs a real 7.0 account (gateway answers 401 to the shared token) — inherent with login bypass. Qualcomm executeScript recommends turnip_v25.0.0_R1 → fails on Adreno 8xx (v6 too); changing the catalog default = user word. Floating "return to GameHub" button in Steam mode did not react to `input tap` (not checked by hand).
+
+## 2026-12-13 — 📦 Component Manager (700): injected DXVK / VKD3D / FEX / cross86 registered in the 7.0 runtime store + screens fit the system bars (gamehub-700-build eeaf04a2) — CI-GREEN, NOT device-tested
+
+**Why:** on pre9 (RM12, PC Engine 202-50) an injected `Cross86-0.1.0-5d259ea1.wcp` extracted fine but showed GREY under Compatibility → Cross86 → Translator version; a tap logged `activation failed … state=null` / `Missing download URL for item -943248651`. Injected GPU drivers were fine.
+
+**Root cause (plugin 202 decompile, verified against the device registry):** 7.0 treats entry.type 3 (DXVK), 4 (VKD3D) and type 1 with subType Fex/cross86 as *runtime components* (`xjp/jhc.h()` → `xg9` DXVK/VKD3D/FEX/CROSS86). The picker's installed check `g21.E` → `vic.A` → `whc` → `vic.P` → `vic.O` → `vic.q` asks only the v3 store (`uc1.a(name, kind, version)` = `xjp/ah9` case 1 over `usr/runtime-components/v3/<id>-*`); no entry → `vic.O` rewrites the Extracted row to `None` and persists it (device: `COMPONENT:Cross86-0.1.0-5d259ea1` state None in `sp_winemu_unified_resources`). The row then reads NeedDownload, the tap goes to `g21.p0` → "Missing download URL". Launch resolves the selection with the same lookup (`ej1.b`) and links `<payload>/cross86-arm64ec.dll`/`cross86-wow64.dll` (FEX: `libarm64ecfex.dll`/`libwow64fex.dll`) into the prefix (`a09.c`). GPU drivers are `jhc.l()` and still pass from `components/<name>/` (`vic.q` directory fallback).
+
+**Store entry rules (ah9 / ch9.j / ch9.f / yg9):** dir name starts `<id>-`; `.component.json` = exactly `{schema:3 (number), id, kind, version, sha256 (64 hex), files:{path:{architecture, headerMachine}}}` (re-serialised and compared, no extra keys); id/kind/version must equal the registry row; files regular + not symlinks, PE machine == headerMachine; FEX needs both FEX dlls, cross86 needs `cross86-arm64ec.dll` + `cross86-wow64.dll` (+ optional `cross86-cache-service.exe`, nothing else); architecture = header machine except libarm64ecfex.dll / cross86-arm64ec.dll = ARM64EC. The plugin zeroes the `Wine builtin DLL` tag on translator dlls at install (`ch9.g`).
+
+**Built (eeaf04a2):**
+- New `components/BhRuntimeStore`: publishes `v3/<name>-<sha256>/` from `usr/home/components/<name>/` (DXVK/VKD3D `system32|syswow64/*.dll` lower-cased; FEX root or system32 dlls; cross86 from cross86 names or a FEX-slot build renamed), hard link with copy fallback, translator dlls copied + builtin tag zeroed, sha256 = digest over (path, file sha256), `.bh_injected` marker on our entries; `migrate` (missing entries + orphan cleanup), `removeAll`, `hasForeignEntry`.
+- Injector: EXTRACT + FOLDER routes publish after registering; failure is non-fatal, shown with the "Added" toast. PARK_TZST unchanged (plugin installs the archive itself).
+- New patch **"Component Manager runtime store"**: index-0 hook in `AndroidApp.onCreate` → `BhRuntimeStore.onAppStart` (main process, background thread, never restarts :pcengine) = migration for components injected by older builds. Component Manager `onResume` also migrates and restarts :pcengine when it wrote something.
+- Registry: Remove deletes our store entries; name check refuses a name the store already holds from the catalog; dangling-link sweep also covers links into `usr/runtime-components/`.
+- Layout: `BhComponentUi.applySystemBarInsets` (Android 15+): status bar / cutout on the header, side + nav bar + keyboard on the root — Component Manager, picker, download screen.
+
+**Checked off-device:** JVM run of BhRuntimeStore on the real Cross86 0.1.0 dlls, the plugin's Fex-20251025 dlls and dxvk-2.3.1-async dlls (pulled from the RM12): JSON byte-for-byte in the plugin's shape, a Python mimic of ah9+ch9.j+yg9 finds all three (and finds the plugin's own vkd3d-2.12 entry), wrong kind/version not found, second migrate writes nothing, orphan/removal/foreign checks OK, source dlls untouched.
+
+**CI:** pre10 run 49075034589 (headSha eeaf04a2 = pushed commit): all 9 variants green, release job skipped (no release). Patch Normal log (job 150957676534): SEVERE 0, 47 succeeded (pre9 46 + "Component Manager runtime store"), same 16 version-pinned WARNINGs as pre9. Normal APK dex holds BhRuntimeStore (+ `usr/runtime-components`, `.component.json`, `onAppStart`) and `applySystemBarInsets`.
+
+**Open / Next (device):** install pre10 → app start writes `v3/Cross86-0.1.0-5d259ea1-<sha>/` (logcat `BhRuntimeStore`), Cross86 version shows white, select, launch a game (cross86 dlls linked, game runs); inject a DXVK + a FEX .wcp and launch each; Remove → store entry gone. Unproven: that a FEX-slot cross86 build runs under the cross86 file names; the Worker catalog's same-named Cross86 row (bhpick drops an injected row whose name is already in the fetched page; downloading the catalog row would take over `COMPONENT:<name>`).
+
+## 2026-12-12 — 🔁 GameHub 7.0.0 English (vc144) port: all patches re-derived, smoke SEVERE 0 (gamehub-700-build) — CI-GREEN, NOT device-tested
+
+**Why:** first 7.0 smoke (run 49052782661, pre1) had 12 SEVERE (Bypass login, Debug logging, Firebase auto-init, Mob push, Explore hijack, PC engine validation, the per-game menu keystone + 4 dependents, Show PC Game Settings).
+
+**Built (branch gamehub-700-build):**
+- Login: auth interface/impl/decorator/token/profile keep the 6.3.1 shape (m62→uy1, t62→bz1, h10→ix, xuz→xm30, jqz→zh30, far→d3v, collector jar→f3v); repo userId getter now structural (k→g). AppDatabase v20 + `user_account`/`auth_token` DDL unchanged; PC Engine 200 still builds its user flows from egggame.db → DB seeder still applies.
+- Debug logging: probes structural (repo save = GameInfo/LaunchMethod params, reporter read off the catch). `android:debuggable` split into opt-in **Debuggable APK** (off): the 7.0 PC plugin picks the TEST server when debuggable (plugin xjp/ybd + xjp/ae) → 401 launches.
+- API: one tag constant `ApiPathPrefix.TAG = "v7"`. 7.0's v3 route map (m1h.f/m1h.a) is fed the untagged path, so mapped routes leave as `/<svc>/v3/<route>` with their Gin-v3 signature (covers `__path`); unmapped routes keep `/v7/` + legacy signature. Plugin-manifest redirect anchored on the generic `PluginDeliveryCatalog` fetcher only (Game Library has its own) and built from the same tag.
+- Menus: new `common/MenuSites.kt` finds the 3 per-game menu builders by data-class toString prefixes (no letters); Banner Tools rows built from a native row's class/icon, ctor chosen by param types. PC Game Settings label = Lbh10;->Q0.
+- Explore hijack: tab enum kgg→fji (ski.v). Firebase auto-init + Mob bootstrap moved to AndroidApp's base class Ltf2; (matched via superclass chain).
+- Gated (pinned 6.3.1, WARNING on 7.0): combo ValidationStrategy bypass (com.combo gone; 7.0 plugin manager only needs a readable signer), Steam chat overlay set (host SteamKit stack gone; Valve's client lives in the Game Library plugin).
+- Icon: 7.0 adaptive foreground is `ic_launcher_foreground_badge` → replaced too. Components: zstd decoder probe first (7.0 removed zstd-jni; `ql3` reused).
+- Privacy (telemetry audit N1–N13, N15, N16): Disable analytics events (Honor switch, relay provider, event facade, BI queue), Privacy defaults (product-experience off, random device id, Steam acceleration off; main process, only when absent), Disable Google ads, Disable vendor push, Firebase Sessions/consent flags, GET_INSTALLED_APPS + install-referrer perms, Mob init + credential meta, OTA host → 127.0.0.1 (JieLi libs kept), Haima WebRTC stub re-anchored (patch still `-d`).
+
+**CI:** pre2 49058213530 (SEVERE 0), pre3 49058680601 (SEVERE 0), pre4 49060482791 (SEVERE 0, 46 succeeded, 9/9 variants green). Static check of pre3 Normal APK: no debuggable flag, both launcher drawables replaced, hooks present in g7e/pwm/j9l/bz1/ix/m1h.
+
+**Open / Next:** Worker must serve `/v7/*` (legacy) + verbatim `/<svc>/v3/*` and the 7.0 PluginDelivery manifest (schema 50) — until then PC Engine cannot install with the redirect on. Device test: login-free home + import + launch, menus/Banner Tools rows, Explore tab, privacy defaults surviving the first-run agreement. Strip cloud gaming still `-d`.
+
+**Follow-up 2026-12-12 ~23:30 EST (coordinator items, CI pre5 49062846253 + pre6 49063593677, SEVERE 0, 9/9 green):**
+- Plugin signer: 7.0 never compares the plugin cert with the app or a pin (only "readable signer" in `gtj`/`p3f`; `com.combo` ValidationStrategy gone) → plugin 201-50 signed with the BannerHub key loads without any host bypass; the 6.3.1 bypass stays pinned to 6.3.1.
+- Component Manager: injected rows are now written in the 7.0 plugin's Gson `xjp/jhc`/`xjp/es2` shape (same field names as 6.3.1 + `dotnetRuntime`, `subType` "Fex"/"cross86"; Box64 hidden on 7.0), id never -1 (plugin's built-in FEX marker), `:pcengine_b` restarted too.
+- zstd: vendored aircompressor 0.27 zstd decoder (Apache-2.0, decompress only, Unsafe → byte[] accessor) in `components/zstd/` (+ LICENSE/NOTICE, README credits); BhTzstReader uses it when the host has no zstd-jni. JVM-checked byte-identical vs zstd 1.5 (levels 1–22, --long, multi-frame, 245 MB tar, Cross86 0.1.0 .wcp).
+- API: the `/v7` tag moved into the Online env HOST (`…workers.dev/v7`, `ApiPathPrefix.workerHost()`); "Prefix API path" patch + v3-map hooks removed. All host calls → `/v7/<path>`, v3 routes Gin-signed over the untagged path — matches Worker `feat/v7-plugin-200` (is70 aliases/stubs/header passthrough) and the plugin's `/v7p` scheme.
+- Login: host `onTokenInvalid` (`La02;->b`) → no-op; one shared synthetic user id (repo getter, fake profile/token, seeder, Game Library capability `Lhwi;`).
+- Env guard: `server_environment=online` written to `xj_server_environment` (main process, only when unset).
+
 ## 2026-10-27 — 📄 Upstream GameHub 6.3.2 (vc143) diffed against 6.3.1 — REPORT ONLY, no rebase started
 
 **What:** `gamehub_reports/GAMEHUB_632_vs_631_DIFF.md`. apktool 3.0.3 + jadx 1.5.6 on both base APKs; diffs of zip listing, manifest, dex strings, Compose strings, Room SQL and `libsteamkit_core.so`.

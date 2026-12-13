@@ -122,6 +122,18 @@ final class BhTzstReader {
      * reflective construction fails (logged once per call site).
      */
     static InputStream openZstd(InputStream raw) {
+        // GameHub 7.0 dropped zstd-jni from the host (no com.github.luben classes,
+        // no libzstd-jni.so), and 6.3.1's BoundedInputStream letter `ql3` is an
+        // unrelated Compose ModifierNodeElement there. Probe the decoder class
+        // FIRST so a reused letter is never reflected into on a host without zstd.
+        try {
+            Class.forName(ZSTD_STREAM_CLS);
+        } catch (Throwable t) {
+            // No host decoder: use the vendored pure-Java one (aircompressor 0.27,
+            // Apache-2.0, decompress path only — see components/zstd/NOTICE).
+            Log.i(TAG, "host has no zstd-jni (GameHub 7.0+); using the bundled Java zstd decoder");
+            return new app.revanced.extension.gamehub.components.zstd.ZstdInputStream(raw);
+        }
         try {
             Class<?> boundedCls = Class.forName(BOUNDED_CLS);
             Object builder = boundedCls.getMethod(BUILDER_FACTORY).invoke(null);

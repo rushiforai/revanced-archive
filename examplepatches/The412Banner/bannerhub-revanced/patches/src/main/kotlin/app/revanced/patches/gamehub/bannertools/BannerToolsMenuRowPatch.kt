@@ -1,11 +1,13 @@
 package app.revanced.patches.gamehub.bannertools
 
 import app.revanced.patcher.extensions.addInstructions
-import app.revanced.patcher.firstMethod
 import app.revanced.patcher.patch.bytecodePatch
 import app.revanced.patches.gamehub.GAMEHUB_PACKAGE
 import app.revanced.patches.gamehub.GAMEHUB_VERSION
+import app.revanced.patches.gamehub.common.listMenuBuilder
 import app.revanced.patches.gamehub.common.menuGameIdCapturePatch
+import app.revanced.patches.gamehub.common.moreMenuBuilder
+import app.revanced.patches.gamehub.common.tileMenuBuilder
 import app.revanced.patches.gamehub.components.componentManagerManifestPatch
 import app.revanced.patches.gamehub.vibration.vibrationMenuRowPatch
 import app.revanced.util.getReference
@@ -57,7 +59,8 @@ import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 // M2 (Lxmk;->f) collects rows via CollectionsKt.listOfNotNull([Object)List; M3
 // (Lbp20;->v) finalizes via CollectionsKt.build(List)List. All three collector
 // anchors are now un-obfuscated kotlin stdlib names → stable across R8 reshuffles.
-private const val ROW_DATA      = "Lcpm;"
+// 7.0.0: the three builders are located by MenuSites (string anchors), so the
+// ROW_DATA letter is gone; the collector anchors stay the stdlib names above.
 private const val COLLECTIONS   = "Lkotlin/collections/CollectionsKt;"
 private const val CLICK_HANDLER =
     "Lcom/xj/winemu/bannertools/BhBannerToolsMenuRowClick;"
@@ -101,26 +104,10 @@ val bannerToolsMenuRowPatch = bytecodePatch(
         // unconditional build() call, so our row is appended regardless of
         // which native rows were gated off (the old "after the last add()"
         // site sat inside the last row's if-block).
-        val menuMethod = firstMethod {
-            parameterTypes == listOf(
-                "Lwed;", "I", "Lkotlin/jvm/functions/Function0;", "Z", "Lj0e;",
-                "Landroidx/compose/runtime/Composer;", "I",
-            ) &&
-                returnType == "V" &&
-                (implementation?.instructions?.any { ins ->
-                    ins.opcode == Opcode.INVOKE_DIRECT &&
-                        (ins as? ReferenceInstruction)?.reference
-                            ?.let { it is MethodReference &&
-                                    it.definingClass == ROW_DATA &&
-                                    it.name == "<init>" &&
-                                    it.parameterTypes.toList() == listOf(
-                                        "Lorg/jetbrains/compose/resources/DrawableResource;",
-                                        "Ljava/lang/String;",
-                                        "Lkotlin/jvm/functions/Function1;",
-                                    )
-                            } == true
-                } ?: false)
-        }
+        // 7.0.0: Lg7e;->a (keystone site 1, MenuSites.moreMenuBuilder()). Still a
+        // buildList: createListBuilder() → List.add ×10 → one unconditional
+        // CollectionsKt.build(v10) at g7e.smali:5075, right before which we inject.
+        val menuMethod = moreMenuBuilder()
 
         val instructions = menuMethod.implementation!!.instructions.toList()
         val buildIdx = instructions.indexOfLast { ins ->
@@ -142,12 +129,29 @@ val bannerToolsMenuRowPatch = bytecodePatch(
             is RegisterRangeInstruction -> buildIns.startRegister
             else -> error("BannerToolsMenuRowPatch: unexpected build() invoke form ${buildIns.opcode}")
         }
-        val site1Call = if (builderReg <= 15) {
-            "invoke-static {v$builderReg}, $CLICK_HANDLER->appendBannerToolsRowTo(Ljava/lang/Object;)V"
-        } else {
-            "invoke-static/range {v$builderReg .. v$builderReg}, $CLICK_HANDLER->appendBannerToolsRowTo(Ljava/lang/Object;)V"
+        // 7.0.0: inject AFTER build()'s move-result, on the finished list. A call
+        // inserted BEFORE build() is skipped on the imported-game path: the
+        // branch label (:goto_67 at g7e.smali a:5070) stays on the build
+        // instruction, so jumps to it bypass anything placed in front of it
+        // (device-proven pre11: no row, no log). Nothing branches between
+        // build() and its move-result-object.
+        val moveRes = instructions[buildIdx + 1]
+        require(moveRes.opcode == Opcode.MOVE_RESULT_OBJECT) {
+            "BannerToolsMenuRowPatch: expected move-result-object after build()"
         }
-        menuMethod.addInstructions(buildIdx, site1Call)
+        val resultReg = (moveRes as OneRegisterInstruction).registerA
+        val site1Call = if (resultReg <= 15) {
+            "invoke-static {v$resultReg}, $CLICK_HANDLER->withBannerToolsRow(Ljava/lang/Object;)Ljava/util/List;"
+        } else {
+            "invoke-static/range {v$resultReg .. v$resultReg}, $CLICK_HANDLER->withBannerToolsRow(Ljava/lang/Object;)Ljava/util/List;"
+        }
+        menuMethod.addInstructions(
+            buildIdx + 2,
+            """
+                $site1Call
+                move-result-object v$resultReg
+            """.trimIndent(),
+        )
 
         // ── Injection 2: library-tile popup (6.0.7 Ly7c;->f) ───────────────
         // 6.0.4 Lted;->f(Lued;..Lv83;I)V → Ly7c;->f(Lz7c;Lgv6;Lev6;ZLfyc;Leh3;I)V
@@ -161,27 +165,11 @@ val bannerToolsMenuRowPatch = bytecodePatch(
         // collected via CollectionsKt.listOfNotNull([Object)List (the lettered
         // Lxq0;->a0 collector is gone). We inject right after that call's
         // move-result-object, same shape as before.
-        val libraryMenuMethod = firstMethod {
-            parameterTypes == listOf(
-                "Lymk;", "Lkotlin/jvm/functions/Function1;", "Lkotlin/jvm/functions/Function0;",
-                "Z", "Landroidx/compose/ui/Modifier;",
-                "Landroidx/compose/runtime/Composer;", "I",
-            ) &&
-                returnType == "V" &&
-                (implementation?.instructions?.count { ins ->
-                    ins.opcode == Opcode.INVOKE_DIRECT &&
-                        (ins as? ReferenceInstruction)?.getReference<MethodReference>()
-                            ?.let { it.definingClass == "Lblk;" && it.name == "<init>" } == true
-                } ?: 0) >= 4 &&
-                (implementation?.instructions?.any { ins ->
-                    ins.opcode == Opcode.INVOKE_STATIC &&
-                        (ins as? ReferenceInstruction)?.getReference<MethodReference>()
-                            ?.let {
-                                it.definingClass == COLLECTIONS && it.name == "listOfNotNull" &&
-                                    it.parameterTypes.toList() == listOf("[Ljava/lang/Object;")
-                            } == true
-                } ?: false)
-        }
+        // 7.0.0: Lpwm;->f (keystone site 2, MenuSites.tileMenuBuilder()). The tile
+        // list is now listOf(settingsRow) + listOfNotNull(row, row, row, row): our
+        // row is appended to the listOfNotNull group (pwm.smali f+1821, result v3,
+        // then CollectionsKt.plus(v2, v3)), so it still lands at the end.
+        val libraryMenuMethod = tileMenuBuilder()
 
         val libInstructions = libraryMenuMethod.implementation!!.instructions.toList()
         val arraysAsListIdx = libInstructions.indexOfFirst { ins ->
@@ -225,13 +213,9 @@ val bannerToolsMenuRowPatch = bytecodePatch(
         // M3, globally-unique shape). Rows Lctg;→Ldzl;(StringResource,Function0,I) ×8
         // into a buildList; finalize is CollectionsKt.build(List)List → move-result
         // → return-object, so the old Lv33;->u anchor becomes the stdlib name.
-        val pzcMethod = firstMethod {
-            parameterTypes == listOf(
-                "Ln1j;", "Z", "Ly7k;", "Ly7k;", "Lj7j;", "Lj7j;",
-                "Lhnh;", "Lxv;", "Lx7k;", "Ly7k;",
-            ) &&
-                returnType == "Ljava/util/List;"
-        }
+        // 7.0.0: Lj9l;->c (keystone site 3, MenuSites.listMenuBuilder()); same
+        // createListBuilder() → build(List) → move-result → return-object tail.
+        val pzcMethod = listMenuBuilder()
 
         val pzcInstructions = pzcMethod.implementation!!.instructions.toList()
         val finalizeIdx = pzcInstructions.indexOfLast { ins ->

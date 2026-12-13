@@ -24,7 +24,8 @@ import app.revanced.extension.gamehub.debug.DebugTrace;
  * Empty strings for every String field are safe.
  */
 public final class FakeUserAccount {
-    private static final String FAKE_USER_ID = "99999";
+    // One id everywhere: same constant the token, the DB seeder and the patch use.
+    private static final String FAKE_USER_ID = FakeAuthToken.FAKE_USER_ID;
 
     /** R8-mangled class name of the user-account data class. Update on base APK bump. */
     // 6.1.0: Lkbm; -> Lhfr; (= "UserProfile", .a = userId). Its ctor GAINED a param
@@ -34,7 +35,8 @@ public final class FakeUserAccount {
     // 6.3.1: Lhfr; -> Ljqz; (toString "UserProfile(userId="; 32-param ctor whose
     //   FIRST param is userId; .D:Z = isGuest, which the auth interface's k()Z now
     //   reads directly — SyntheticModel zero-fills it to false = not a guest).
-    private static final String USER_ACCOUNT_CLASS = "jqz";
+    // 7.0.0: Ljqz; -> Lzh30; (toString "UserProfile(userId=", identical 32 fields, .D = isGuest).
+    private static final String USER_ACCOUNT_CLASS = "zh30";
 
     private static volatile Object cached;
 

@@ -1,6 +1,8 @@
 package app.revanced.patches.gamehub.misc.analytics
 
+import app.revanced.patcher.extensions.addInstruction
 import app.revanced.patcher.extensions.removeInstruction
+import app.revanced.patcher.firstImmutableClassDefOrNull
 import app.revanced.patcher.firstMethod
 import app.revanced.patcher.patch.bytecodePatch
 import app.revanced.patcher.patch.resourcePatch
@@ -32,6 +34,12 @@ private val mobNamePrefixes = listOf(
     "cn.fly.",    // Mob's analytics submodule, same vendor
 )
 
+// Mob meta-data that is not under a Mob package prefix (7.0.0 manifest):
+// AppKey/AppSecret (also hard-coded in Ltf2;->d()), push tag, MobID/FlyID versions.
+private val mobMetaNames = setOf(
+    "Mob-AppKey", "Mob-AppSecret", "MobPushTag", "mob_id_ver", "fly_id_ver",
+)
+
 private val componentTagsToDisable = listOf(
     "provider", "service", "receiver", "activity",
 )
@@ -55,6 +63,16 @@ private val disableMobPushManifestPatch = resourcePatch {
                     }
                 }
             }
+
+            // 7.0.0 (N8): the Mob credentials + version tags are app-level meta-data
+            // WITHOUT a com.mob./cn.fly. prefix — drop them by exact name.
+            val metasByName = app.getElementsByTagName("meta-data")
+            val extra = mutableListOf<Element>()
+            for (i in 0 until metasByName.length) {
+                val node = metasByName.item(i) as Element
+                if (node.getAttribute("android:name") in mobMetaNames) extra.add(node)
+            }
+            extra.forEach { it.parentNode.removeChild(it) }
 
             // <meta-data> doesn't support android:enabled — remove outright.
             val metas = app.getElementsByTagName("meta-data")
@@ -98,6 +116,8 @@ private val disableMobPushManifestPatch = resourcePatch {
 private const val MOB_SDK_PREFIX = "Lcom/mob/MobSDK;->submitPolicyGrantResult"
 private const val MOB_PUSH_PREFIX = "Lcom/mob/pushsdk/MobPush;->addPushReceiverInMain"
 
+private const val APP_CLASS = "Lcom/xiaoji/egggame/AndroidApp;"
+
 @Suppress("unused")
 val disableMobPushPatch = bytecodePatch(
     name = "Disable Mob Push tracking",
@@ -119,8 +139,19 @@ val disableMobPushPatch = bytecodePatch(
         //    "method on the app class that contains the submitPolicyGrantResult
         //    invoke" so the helper name doesn't matter. 6.0.7 renamed the app
         //    class Lcom/xiaoji/egggame/BaseAndroidApp; → Lcom/xiaoji/egggame/AndroidApp;.
+        // 7.0.0: the bootstrap moved from AndroidApp into its abstract base
+        // Application class (7.0.0: Ltf2;->d()V — submitPolicyGrantResult at
+        // tf2.smali:1994, addPushReceiverInMain at :2239), exactly like the Firebase
+        // helper (see DisableFirebaseAutoInitPatch). Match AndroidApp or any
+        // app-owned superclass of it; the second site is Llm50;->s(Context)V.
+        val appChain = buildSet {
+            var type: String? = APP_CLASS
+            while (type != null && type != "Landroid/app/Application;" && add(type)) {
+                type = firstImmutableClassDefOrNull(type)?.superclass
+            }
+        }
         firstMethod {
-            definingClass == "Lcom/xiaoji/egggame/AndroidApp;" &&
+            definingClass in appChain &&
                 implementation?.instructions?.any { ins ->
                     ins.opcode == Opcode.INVOKE_STATIC &&
                         (ins as? ReferenceInstruction)?.reference?.toString()
@@ -140,6 +171,16 @@ val disableMobPushPatch = bytecodePatch(
             // Reverse order so earlier indices remain valid after removal.
             removeInstruction(addReceiverIdx)
             removeInstruction(policyGrantIdx)
+            // 7.0.0 (telemetry audit N8): the helper (Ltf2;->d()V) is Mob/push setup
+            // and nothing else — MobSDK.init, submitPolicyGrantResult, the hard-coded
+            // Mob AppKey/Secret, push-permission prefs, Llm50;->s/r push start and
+            // MobPush.addPushReceiverInMain. Its other invokes are only prefs,
+            // Result/Intrinsics plumbing and the app logger. So return at entry: this
+            // also stops MobSDK.init itself, which the two removals above left running.
+            // Matters more on 7.0 than before: Ltf2;->e() calls this as soon as
+            // app_agreement_agreed is true, and login-free mode has to accept the
+            // agreement (the Game Library plugin will not start otherwise).
+            addInstruction(0, "return-void")
         }
 
         // 2. Helper method on the R8-mangled config class (`Lnt5;->N` in 6.0.4,
@@ -148,7 +189,7 @@ val disableMobPushPatch = bytecodePatch(
         //    Landroid/content/Context, returns V, lives outside the app class,
         //    and contains a submitPolicyGrantResult invoke.
         firstMethod {
-            definingClass != "Lcom/xiaoji/egggame/AndroidApp;" &&
+            definingClass !in appChain &&
                 returnType == "V" &&
                 parameters.size == 1 &&
                 parameters[0].toString() == "Landroid/content/Context;" &&

@@ -7,6 +7,7 @@ import app.revanced.patcher.firstMethod
 import app.revanced.patcher.patch.bytecodePatch
 import app.revanced.patches.gamehub.GAMEHUB_PACKAGE
 import app.revanced.patches.gamehub.GAMEHUB_VERSION
+import app.revanced.patches.gamehub.misc.extension.sharedGamehubExtensionPatch
 import app.revanced.util.getReference
 import app.revanced.util.indexOfFirstInstructionOrThrow
 import com.android.tools.smali.dexlib2.Opcode
@@ -31,6 +32,20 @@ import com.android.tools.smali.dexlib2.iface.reference.StringReference
 // oversea→v6 at :43; Beta follows at :75/:79 with the -beta hosts, which we
 // deliberately leave alone). 6-arg <init>(I,String,String,String,String,String).
 //
+// 7.0.0: verified still correct — Lfez; (smali_classes3/fez.smali) is again the
+// only class carrying both literals; Online cn→v5 at :39, oversea→v6 at :43, Beta
+// :75/:79, Test (dev2-gamehub-api-*) :111/:115. The enum ALSO drives 7.0's v3 route
+// map: the map class's b(host) resolves a host back to its enum value, and both its
+// v3 rewrite and the "Gin v3" signing key choice key off that value. With both
+// Online slots set to the Worker host, b(worker) resolves to Online, so v3 routes
+// to the Worker are rewritten and signed exactly like stock Online traffic (see
+// PATH_TAG below for how the /v7 tag stays out of the signed path). The PC Engine
+// plugin (200) has its OWN copy of the enum (plugin xjp/dt9.java) and its own
+// catalog calls (simulator/v3/getAllComponentList, …): this host-side patch does
+// not reach them — only a BannerHub-built plugin can redirect the plugin catalog.
+// The new 7.0 "Nanjing" gateway (api-{cn,international}-gamehub.xiaoji.com,
+// community/ + <svc>/mobile/ routes) is a separate resolver and is not touched.
+//
 // If this ever stops matching, upstream renamed or restructured the hosts
 // themselves — re-confirm with:
 //   grep -rl "landscape-api-cn.vgabc.com" smali*/
@@ -46,15 +61,26 @@ private const val ORIGINAL_OVERSEA_HOST = "landscape-api-oversea.vgabc.com"
 // slots — there is no separate CN/Oversea behavior we need to preserve, and
 // the Worker forwards unallowlisted paths back to landscape-api.vgabc.com so
 // it already serves as the conditional fallback layer.
-private const val WORKER_HOST = "bannerhub-api.the412banner.workers.dev"
+// 7.0.0: the Online slots get "bannerhub-api.the412banner.workers.dev/v7" from
+// ApiPathPrefix.workerHost() (the ONE place the "v7" tag is defined). The tag lives
+// in the HOST value on purpose: the host's v3 route map (Lm1h;->b(host)) still
+// recognises it as the Online env host, so 7.0 rewrites old paths to /<svc>/v3/…
+// and signs them "Gin v3" over the path WITHOUT the tag, while the request goes to
+// https://<worker>/v7/<path>. The Worker (branch feat/v7-plugin-200) strips "/v7",
+// applies its 7.0 aliases/stubs, and forwards everything else to the 7.0 gateway
+// with the caller's headers, i.e. with that signature intact. This replaces the
+// 6.x "Prefix API path with /v6" patch (removed on the 7.0 line). Same trick as
+// our PC Engine plugin 201-50, whose env host literal is ".../v7p".
+private const val PATH_TAG = "Lapp/revanced/extension/gamehub/api/ApiPathPrefix;"
 
 @Suppress("unused")
 val redirectCatalogApiPatch = bytecodePatch(
     name = "Redirect catalog API",
-    description = "Redirects GameHub 6.0's catalog API (simulator/v2/* — getAllComponentList, " +
+    description = "Redirects GameHub's landscape API (Online environment: base/card/game/simulator " +
+        "routes incl. 7.0's /<svc>/v3/* — getAllComponentList, " +
         "getContainerList, getContainerDetail, getDefaultComponent, getImagefsDetail, " +
         "executeScript) from landscape-api-{cn,oversea}.vgabc.com to the BannerHub Cloudflare " +
-        "Worker, which serves the curated catalog from the412banner.github.io/bannerhub-api " +
+        "Worker (host value carries the /v7 tag), which serves the curated catalog from the412banner.github.io/bannerhub-api " +
         "and falls back to vgabc for unallowlisted paths. Patches the two host string literals " +
         "in the Online enum value's <clinit> initializer, located structurally as the unique " +
         "class carrying both hosts (no R8 letter to re-pin). Beta + Test enum values, " +
@@ -63,6 +89,7 @@ val redirectCatalogApiPatch = bytecodePatch(
         "intentionally left untouched.",
 ) {
     compatibleWith(GAMEHUB_PACKAGE(GAMEHUB_VERSION))
+    dependsOn(sharedGamehubExtensionPatch)
 
     apply {
         // Each enum value is constructed in mcj.<clinit>() with five const-string
@@ -87,7 +114,13 @@ val redirectCatalogApiPatch = bytecodePatch(
             }
             val cnReg = getInstruction<OneRegisterInstruction>(cnIdx).registerA
             removeInstruction(cnIdx)
-            addInstructions(cnIdx, "const-string v$cnReg, \"$WORKER_HOST\"")
+            addInstructions(
+                cnIdx,
+                """
+                    invoke-static {}, $PATH_TAG->workerHost()Ljava/lang/String;
+                    move-result-object v$cnReg
+                """,
+            )
 
             // Replace overseaHost literal. Re-search after the cn replacement —
             // the index of the oversea literal hasn't shifted (we replaced one
@@ -99,7 +132,13 @@ val redirectCatalogApiPatch = bytecodePatch(
             }
             val overseaReg = getInstruction<OneRegisterInstruction>(overseaIdx).registerA
             removeInstruction(overseaIdx)
-            addInstructions(overseaIdx, "const-string v$overseaReg, \"$WORKER_HOST\"")
+            addInstructions(
+                overseaIdx,
+                """
+                    invoke-static {}, $PATH_TAG->workerHost()Ljava/lang/String;
+                    move-result-object v$overseaReg
+                """,
+            )
         }
     }
 }
