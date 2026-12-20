@@ -38,6 +38,10 @@ public final class LyricsSearch {
 
     private static volatile Map<String, String> texts = new ConcurrentHashMap<>();
     private static final java.util.concurrent.atomic.AtomicBoolean LOADING = new java.util.concurrent.atomic.AtomicBoolean();
+    /** Grows when the texts are cleared: a reload that began before does not publish what it read. */
+    private static final java.util.concurrent.atomic.AtomicLong GENERATION = new java.util.concurrent.atomic.AtomicLong();
+    /** Saves made while a reload runs: the reload puts them into its new map instead of losing them. */
+    private static final Map<String, String> SAVED_WHILE_LOADING = new ConcurrentHashMap<>();
     private static volatile long loadedAt;
     private static volatile Set<String> lastMatches = Collections.emptySet();
     private static volatile String lastWords = "";
@@ -49,13 +53,23 @@ public final class LyricsSearch {
     /** A text was saved: it can be found from now on. Any thread. */
     public static void onSaved(String urn, String[] lines) {
         if (urn == null || lines == null) return;
-        texts.put(urn, SearchText.normalize(String.join(" ", lines)));
+        final String text = SearchText.normalize(String.join(" ", lines));
+        // Under the lock of the reload's swap: a save is either in the old map before it is read or in the new one.
+        synchronized (SAVED_WHILE_LOADING) {
+            texts.put(urn, text);
+            if (LOADING.get()) SAVED_WHILE_LOADING.put(urn, text);
+        }
     }
 
     /** The stored texts were deleted (the user cleared them): they are read again at the next search. */
     public static void invalidate() {
-        texts = new ConcurrentHashMap<>();
-        loadedAt = 0;
+        GENERATION.incrementAndGet();
+        synchronized (SAVED_WHILE_LOADING) {
+            // Under the lock of the reload's swap: a save made for the cleared texts is not put back by it.
+            texts = new ConcurrentHashMap<>();
+            SAVED_WHILE_LOADING.clear();
+            loadedAt = 0;
+        }
         clearMarks();
     }
 
@@ -74,6 +88,10 @@ public final class LyricsSearch {
         if (!LOADING.compareAndSet(false, true)) return;
         Thread thread = new Thread(() -> {
             long start = System.currentTimeMillis();
+            // A clear during this reload (invalidate) makes what was read before it useless: it is not published.
+            final long generation = GENERATION.get();
+            // No clear at the start: the map is emptied by the swap below while LOADING is still true, so it is
+            // empty whenever no load runs, and a save that came just after the start is not thrown away here.
             Map<String, String> fresh = new ConcurrentHashMap<>();
             try {
                 LyricsRepository.forEachCached((urn, lines) -> fresh.put(urn, SearchText.normalize(String.join(" ", lines))));
@@ -86,11 +104,17 @@ public final class LyricsSearch {
             } catch (Throwable ex) {
                 Logger.printException(() -> "Lyrics search: could not read the recognised lyrics", ex);
             }
-            // Texts saved while this ran stay.
-            fresh.putAll(texts);
-            texts = fresh;
+            // Texts saved while this ran stay: they are taken under the same lock as the swap, and no save can
+            // land in the old map after it (LOADING is cleared inside the lock).
+            synchronized (SAVED_WHILE_LOADING) {
+                if (GENERATION.get() == generation) {
+                    fresh.putAll(SAVED_WHILE_LOADING);
+                    texts = fresh;
+                }  // else the texts were cleared meanwhile: the empty map of invalidate stays
+                SAVED_WHILE_LOADING.clear();
+                LOADING.set(false);
+            }
             loadedAt = System.currentTimeMillis();
-            LOADING.set(false);
             long took = loadedAt - start;
             Logger.printInfo(() -> "Lyrics search: " + fresh.size() + " texts read in " + took + " ms");
         }, "arsound-lyrics-search");

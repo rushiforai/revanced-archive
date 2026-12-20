@@ -352,6 +352,10 @@ public final class DownloadIndex {
             if (missed != null && now - missed < OpenChecks.GOOD_FOR_MS) continue;
             DownloadLocation.Row row = location.lookUp(context, name);
             if (row == null || !OpenChecks.canOpen(context, row.uri)) {
+                if (missingLookups.size() > 4096) {
+                    // Entries past their freshness are no longer read: dropping them keeps the map small.
+                    missingLookups.entrySet().removeIf(entry -> now - entry.getValue() >= OpenChecks.GOOD_FOR_MS);
+                }
                 missingLookups.put(key, now);
                 continue;
             }
@@ -368,7 +372,10 @@ public final class DownloadIndex {
     }
 
     private static void diagnose(String trackId, Ref ref) {
-        if (trackId == null || !diagnosed.add(trackId + '/' + ref.name)) return;
+        if (trackId == null) return;
+        // Only a throttle of the log: a bounded set is enough, and a new line after a clear costs nothing.
+        if (diagnosed.size() > 4096) diagnosed.clear();
+        if (!diagnosed.add(trackId + '/' + ref.name)) return;
         try {
             File file = ref.location().file(ref.name);
             MediaSnapshot listed = snapshot;

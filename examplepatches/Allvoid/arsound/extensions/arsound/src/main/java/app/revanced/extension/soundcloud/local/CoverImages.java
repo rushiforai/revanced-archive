@@ -15,6 +15,7 @@ import java.util.Locale;
 
 import app.revanced.extension.shared.Logger;
 import app.revanced.extension.soundcloud.network.RegionGuard;
+import app.revanced.extension.soundcloud.network.StreamText;
 
 /**
  * Pictures of covers: downloading, making them square, decoding them small, and the names of the stored files.
@@ -60,18 +61,15 @@ final class CoverImages {
         URL url = new URL(imageUrl);
         RegionGuard.throwIfBlocked(url.getHost());
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setConnectTimeout(15_000);
-        connection.setReadTimeout(30_000);
-        try (InputStream input = connection.getInputStream()) {
-            if (connection.getContentLengthLong() > MAX_DOWNLOAD_BYTES) throw new java.io.IOException("The picture is too big");
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[16 * 1024];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
-                if (output.size() > MAX_DOWNLOAD_BYTES) throw new java.io.IOException("The picture is too big");
+        try {
+            connection.setConnectTimeout(15_000);
+            connection.setReadTimeout(30_000);
+            try (InputStream input = connection.getInputStream()) {
+                if (connection.getContentLengthLong() > MAX_DOWNLOAD_BYTES) throw new java.io.IOException("The picture is too big");
+                return StreamText.readBytes(input, MAX_DOWNLOAD_BYTES);
             }
-            return output.toByteArray();
+        } finally {
+            connection.disconnect();  // also when the size check or the read throws
         }
     }
 

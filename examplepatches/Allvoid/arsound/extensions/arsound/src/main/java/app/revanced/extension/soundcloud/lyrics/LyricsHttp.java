@@ -1,13 +1,12 @@
 package app.revanced.extension.soundcloud.lyrics;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 
 import app.revanced.extension.shared.Logger;
+import app.revanced.extension.soundcloud.network.StreamText;
 
 /**
  * The way to the lyrics services (LRCLIB, NetEase): one GET at a time, kept to a gap after the last request, tried
@@ -33,6 +32,8 @@ final class LyricsHttp {
     private static final long REQUEST_GAP_MS = 300;
     private static final int MAX_ATTEMPTS = 3;
     private static final long MAX_RETRY_WAIT_MS = 3_000;
+    /** A lyrics answer is small; a longer one is refused rather than read into memory whole. */
+    private static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
 
     private static final Object PACE = new Object();
     private static long lastRequest;
@@ -145,11 +146,8 @@ final class LyricsHttp {
 
     private static String read(InputStream stream) throws IOException {
         try (InputStream input = stream) {
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = input.read(buffer)) > 0) output.write(buffer, 0, count);
-            return output.toString(StandardCharsets.UTF_8.name());
+            // One bounded reader for every answer of the app (a server can send any size).
+            return StreamText.readUtf8(input, MAX_BODY_BYTES);
         }
     }
 

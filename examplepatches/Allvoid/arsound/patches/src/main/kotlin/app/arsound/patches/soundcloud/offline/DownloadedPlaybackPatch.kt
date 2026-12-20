@@ -10,6 +10,7 @@ import app.revanced.patcher.extensions.methodReference
 import app.revanced.patcher.gettingFirstMethodDeclaratively
 import app.revanced.patcher.name
 import app.revanced.patcher.patch.BytecodePatchContext
+import app.revanced.patcher.patch.PatchException
 import app.revanced.patcher.patch.bytecodePatch
 import app.arsound.patches.soundcloud.download.downloadTrackPatch
 import app.arsound.util.indexOfFirstInstructionOrThrow
@@ -77,7 +78,15 @@ val downloadedPlaybackPatch = bytecodePatch {
 
     apply {
         playbackItemForTrackMethod.apply {
+            // The injected code uses v16..v24 for the wide constructor call (range form): the method must have them.
+            val registerCount = implementation!!.registerCount
+            if (registerCount < 25) {
+                throw PatchException("playbackItemForTrack: $registerCount registers, at least 25 are needed for the injection")
+            }
             // v6 holds the Track, v3 is null; everything from here returns, so low registers are free.
+            // Checked in the smali of 2026.12.04 (PlaybackItemOperations$playbackItemForTrack$1.apply):
+            // before the :stream branch only v5 is written, and the original path writes v5 itself
+            // (move-wide v5, v8) before it reads it.
             val localCheckIndex = indexOfFirstInstructionOrThrow {
                 opcode == Opcode.INSTANCE_OF &&
                     (this as ReferenceInstruction).reference.toString() == "Lcom/soundcloud/android/foundation/domain/LocalTrackUrn;"

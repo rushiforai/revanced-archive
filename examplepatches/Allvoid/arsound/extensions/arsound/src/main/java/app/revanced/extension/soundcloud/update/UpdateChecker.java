@@ -44,7 +44,7 @@ import app.revanced.extension.soundcloud.shared.Screens;
 @SuppressWarnings("unused")
 public final class UpdateChecker {
     /** Must match {@code version} in gradle.properties. */
-    public static final String VERSION = "1.4.0";
+    public static final String VERSION = "1.4.1";
 
     public static final String REPOSITORY_URL = "https://github.com/Allvoid/arsound";
     /** The ready APK of every version is posted here. */
@@ -74,6 +74,8 @@ public final class UpdateChecker {
     private static WeakReference<Activity> sheetActivity = new WeakReference<>(null);
     private static WeakReference<Dialog> sheet = new WeakReference<>(null);
     private static final long CHECK_RETRY_MS = 60_000;
+    private static final long MAX_RETRY_MS = 60 * CHECK_RETRY_MS;
+    private static long retryDelay = CHECK_RETRY_MS;
     private static boolean checkedThisLaunch;
     private static boolean checkingAtLaunch;
     private static long retryCheckAfter;
@@ -103,6 +105,7 @@ public final class UpdateChecker {
                 .add("mini player ripple", MiniPlayerRipple::onActivityResumed)
                 .add("motion blur", app.revanced.extension.soundcloud.motion.MotionBlur::onActivityResumed,
                         app.revanced.extension.soundcloud.motion.MotionBlur::onActivityPaused)
+                .add("drm renewal", activity -> app.revanced.extension.soundcloud.offline.DrmLicenseRenewal.onActivityResumed())
                 // Changes kept back to be written together reach the disk before the app may be ended in the background.
                 .add("batched preferences", activity -> {
                 }, activity -> app.revanced.extension.soundcloud.shared.BatchedPreferences.flushAll());
@@ -115,6 +118,7 @@ public final class UpdateChecker {
     public static void onApplicationCreate(Application application) {
         app.revanced.extension.soundcloud.player.SleepTimer.onAppStart(application);
         app.revanced.extension.soundcloud.offline.NativeOffline.onAppStart(application);
+        app.revanced.extension.soundcloud.offline.DrmLicenseRenewal.onAppStart(application);
         app.revanced.extension.soundcloud.network.NetworkPatch.onApplicationCreate();
         app.revanced.extension.shared.Utils.runOnBackgroundThread(
                 () -> app.revanced.extension.soundcloud.branding.AppIcons.healIfNeeded(application));
@@ -172,8 +176,10 @@ public final class UpdateChecker {
         check((release, failed) -> {
             checkingAtLaunch = false;
             if (failed) {
-                retryCheckAfter = android.os.SystemClock.elapsedRealtime() + CHECK_RETRY_MS;
-                new Handler(Looper.getMainLooper()).postDelayed(UpdateChecker::startCheckOnce, CHECK_RETRY_MS);
+                long delay = retryDelay;
+                retryDelay = Math.min(delay * 2, MAX_RETRY_MS);
+                retryCheckAfter = android.os.SystemClock.elapsedRealtime() + delay;
+                new Handler(Looper.getMainLooper()).postDelayed(UpdateChecker::startCheckOnce, delay);
                 return;
             }
             checkedThisLaunch = true;
@@ -206,6 +212,17 @@ public final class UpdateChecker {
     }
 
     private static Release fetchNewerRelease() throws Exception {
+        // The API quota is shared by everyone on the same public IP. GitHub's latest release
+        // page already names the tag in its redirect, without downloading the page or using that quota.
+        String tagFromPage = null;
+        try {
+            tagFromPage = latestTag();
+        } catch (java.io.IOException ignored) {
+            // Some networks only allow the API hostname.
+        }
+        if (tagFromPage != null) {
+            return newerRelease(tagFromPage, REPOSITORY_URL + "/releases/tag/" + tagFromPage);
+        }
         HttpURLConnection connection = (HttpURLConnection) new URL(LATEST_RELEASE_API).openConnection();
         try {
             connection.setConnectTimeout(10_000);
@@ -219,10 +236,29 @@ public final class UpdateChecker {
             JSONObject json = new JSONObject(read(connection.getInputStream()));
             String tag = json.optString("tag_name", "");
             String url = json.optString("html_url", REPOSITORY_URL + "/releases/latest");
-            String version = tag.startsWith("v") ? tag.substring(1) : tag;
-            return compareVersions(version, VERSION) > 0 ? new Release(version, url) : null;
+            return newerRelease(tag, url);
         } finally {
             connection.disconnect();
+        }
+    }
+
+    private static Release newerRelease(String tag, String url) {
+        String version = tag.startsWith("v") ? tag.substring(1) : tag;
+        return compareVersions(version, VERSION) > 0 ? new Release(version, url) : null;
+    }
+
+    private static String latestTag() throws java.io.IOException {
+        HttpURLConnection page = (HttpURLConnection) new URL(REPOSITORY_URL + "/releases/latest").openConnection();
+        try {
+            page.setConnectTimeout(5_000);
+            page.setReadTimeout(5_000);
+            page.setRequestMethod("HEAD");
+            page.setInstanceFollowRedirects(false);
+            int code = page.getResponseCode();
+            if (code != HttpURLConnection.HTTP_MOVED_TEMP && code != HttpURLConnection.HTTP_MOVED_PERM) return null;
+            return ReleaseVersion.redirectTag(page.getHeaderField("Location"));
+        } finally {
+            page.disconnect();
         }
     }
 

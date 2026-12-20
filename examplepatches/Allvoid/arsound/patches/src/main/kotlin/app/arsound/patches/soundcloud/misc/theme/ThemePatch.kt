@@ -18,10 +18,12 @@ import app.revanced.patcher.method
 import app.revanced.patcher.name
 import app.revanced.patcher.parameterTypes
 import app.revanced.patcher.patch.BytecodePatchContext
+import app.revanced.patcher.patch.PatchException
 import app.revanced.patcher.patch.bytecodePatch
 import app.revanced.patcher.patch.resourcePatch
 import app.revanced.patcher.returnType
 import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 
@@ -64,21 +66,13 @@ private val BytecodePatchContext.downloadsHeaderMethod by gettingFirstMethodDecl
     instructions(field { name == "downloads_banner" })
 }
 
-/** Builds the rows of the Library tab ("Your likes", "Playlists", ...), each without a leading icon. */
-private val BytecodePatchContext.libraryHeaderItemConstructorMethod by gettingFirstMethodDeclaratively {
-    name("<init>")
-    definingClass("Lcom/soundcloud/android/features/library/LibraryHeaderItem;")
-    parameterTypes("Landroid/content/Context;", "Landroid/util/AttributeSet;")
-}
-
-/**
- * Builds the state of the Downloads row again when the Library list is bound: {@code LibraryLinksViewHolder.a(Z)},
- * the only method of the holder that returns a row state. The row view is not at hand there.
- */
-private val BytecodePatchContext.libraryDownloadsStateMethod by gettingFirstMethodDeclaratively {
-    definingClass("Lcom/soundcloud/android/features/library/LibraryLinksViewHolder;")
-    returnType("Lcom/soundcloud/android/ui/components/actionlists/ActionListItem\$ViewState;")
-    parameterTypes("Z")
+/** List layout of the Compose library, including the two special download rows. */
+private val BytecodePatchContext.libraryLinksMethod by gettingFirstMethodDeclaratively {
+    definingClass("Lcom/soundcloud/android/features/library/LibraryLinksKt;")
+    name("e")
+    returnType("V")
+    parameterTypes("Ljava/util/List;", "Lkotlin/jvm/functions/Function1;", "Landroidx/compose/ui/Modifier;",
+        "Landroidx/compose/runtime/Composer;", "I")
 }
 
 /** SoundCloud's veil colour: 70 % black. */
@@ -124,18 +118,20 @@ val themePatch = bytecodePatch {
             "invoke-static { p0 }, Lapp/revanced/extension/soundcloud/theme/ArsoundTheme;" +
                 "->onApplicationCreate(Landroid/app/Application;)V",
         )
-        // Each Library row asks the theme for a leading icon. The rows are built in LibraryHeaderItem; the Downloads
-        // row is built again when the list is bound (LibraryLinksViewHolder.a).
-        val rows = libraryHeaderItemConstructorMethod.addLibraryRowIcons(RowIconSource.ByView) +
-            libraryDownloadsStateMethod.addLibraryRowIcons(RowIconSource.ByRowName("downloads"))
-        if (rows < 9) error("Library rows not found ($rows)")
+        libraryLinksMethod.addLibraryRowIcons()
         // The picture behind a page title takes its opacity from HeaderArtwork (zero hides it): the constant 1f
         // is replaced by the call, its result goes into the same register.
         appBarPictureMethod.apply {
-            val index = indexOfFirstInstructionOrThrow { opcode == Opcode.CONST_HIGH16 }
+            // 1.0f, not just any CONST_HIGH16. (narrowLiteral of a const/high16 is the whole 32-bit value,
+            // the 16 bits shifted up: 0x3f800000, as the smali shows it.)
+            val index = indexOfFirstInstructionOrThrow {
+                opcode == Opcode.CONST_HIGH16 && (this as NarrowLiteralInstruction).narrowLiteral == 0x3f800000
+            }
             val register = getInstruction<OneRegisterInstruction>(index).registerA
             // The resource id is the last parameter, an int: the method's last register.
             val resource = implementation!!.registerCount - 1
+            // invoke-static (35c) takes v0..v15 only: a high register would fail later as a format error.
+            if (resource > 15) throw PatchException("appBarPicture: the resource register v$resource is above v15")
             replaceInstruction(
                 index,
                 "invoke-static { v$resource }, Lapp/revanced/extension/soundcloud/theme/HeaderArtwork;->alpha(I)F",
@@ -204,6 +200,8 @@ val themePatch = bytecodePatch {
                     opcode == Opcode.CONST_WIDE && wideLiteral == SHORTCUT_SCRIM
                 }
                 val register = getInstruction<OneRegisterInstruction>(index).registerA
+                // The long takes two registers, and invoke-static (35c) takes v0..v15 only.
+                if (register > 14) throw PatchException("shortcutScrim: the long register pair v$register/v${register + 1} is above v15")
                 addInstructions(
                     index + 1,
                     """

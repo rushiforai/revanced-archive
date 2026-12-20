@@ -14,6 +14,8 @@ final class CacheSize {
     /** The part of {@link #bytes} that is pictures: the catalogue's and the covers kept for playing offline. */
     private static volatile long imageBytes;
     private static long countedAt;
+    /** Grows when the caches are emptied, so a count that was running then does not publish its old total. */
+    private static final java.util.concurrent.atomic.AtomicLong generation = new java.util.concurrent.atomic.AtomicLong();
 
     private CacheSize() {
     }
@@ -27,23 +29,32 @@ final class CacheSize {
     /** The parts of tracks streamed from the network. Blocks while counting. */
     static synchronized long streamBytes() {
         count();
-        return bytes - imageBytes;
+        // Unknown (a clear ran during the count): not bytes minus a picture size that may be another count's.
+        return bytes < 0 ? -1 : bytes - imageBytes;
     }
 
     /** The pictures Arsound keeps (the wallpaper catalogue, the covers for playing offline). Blocks while counting. */
     static synchronized long imageBytes() {
         count();
-        return imageBytes;
+        return bytes < 0 ? -1 : imageBytes;
     }
 
     private static void count() {
         long now = SystemClock.elapsedRealtime();
-        if (bytes < 0 || now - countedAt > FRESH_MS) {
+        if (bytes >= 0 && now - countedAt <= FRESH_MS) return;
+        // The caches may be emptied while they are counted (forget() does not take the lock): the answer is old
+        // already. Walked again once; a clear during every walk would otherwise keep this thread walking.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long seen = generation.get();
             long images = StreamCache.otherCachesBytes();
+            long used = StreamCache.usedBytes() + images;
+            if (generation.get() != seen) continue;
             imageBytes = images;
-            bytes = StreamCache.usedBytes() + images;
             countedAt = now;
+            bytes = used;
+            return;
         }
+        bytes = -1;  // emptied again and again: unknown until the next ask
     }
 
     /**
@@ -51,6 +62,7 @@ final class CacheSize {
      * thread (the "Clear cache" row), which would wait there for a count under way to walk the whole cache folder.
      */
     static void forget() {
+        generation.incrementAndGet();
         bytes = -1;
     }
 }

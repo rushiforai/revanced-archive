@@ -35,9 +35,14 @@ public final class HlsStartPreload {
     private static final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(1), task -> {
                 Thread thread = new Thread(task, "arsound-hls-start");
+                thread.setDaemon(true);
                 thread.setPriority(Thread.MIN_PRIORITY);
                 return thread;
             }, new ThreadPoolExecutor.DiscardOldestPolicy());
+    static {
+        worker.allowCoreThreadTimeOut(true);
+    }
+
     private static volatile Object generation = new Object();
     // Read and written only by the single worker. Never retain signed URLs.
     private static String lastPath;
@@ -69,7 +74,7 @@ public final class HlsStartPreload {
         try {
             Context context = Utils.getContext();
             if (!allowed(context, current)) return;
-            Object stream = item.getClass().getMethod("Z1").invoke(item);
+            Object stream = item.getClass().getMethod("a2").invoke(item);
             Class<?> type = stream.getClass();
             if (!type.getName().endsWith(".Stream$WebStream") || type.getMethod("a").invoke(stream) != null) return;
             Object metadata = type.getMethod("c").invoke(stream);
@@ -168,7 +173,7 @@ public final class HlsStartPreload {
         return Collections.emptyList();
     }
 
-    /** The same DataSourceFactoryProvider and DataSpec as SoundCloud 2026.12.03 uses for HLS. */
+    /** The same DataSourceFactoryProvider and DataSpec as SoundCloud 2026.12.04 uses for HLS. */
     private static final class Cache {
         final Object factory;
         final Class<?> spec;

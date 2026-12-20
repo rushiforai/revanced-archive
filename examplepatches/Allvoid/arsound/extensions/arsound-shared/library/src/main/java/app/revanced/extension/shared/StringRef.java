@@ -10,8 +10,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class StringRef {
-    private static Resources resources;
-    private static String packageName;
+    // Read and written from any thread: published as they are set.
+    private static volatile Resources resources;
+    private static volatile String packageName;
 
     // must use a thread safe map, as this class is used both on and off the main thread
     private static final Map<String, StringRef> strings = Collections.synchronizedMap(new HashMap<>());
@@ -91,7 +92,7 @@ public class StringRef {
 
     @NonNull
     private String value;
-    private boolean resolved;
+    private volatile boolean resolved;  // set after `value` holds the text
 
     public StringRef(@NonNull String resName) {
         this.value = resName;
@@ -101,20 +102,32 @@ public class StringRef {
     @NonNull
     public String toString() {
         if (!resolved) {
-            if (resources == null || packageName == null) {
-                var context = Utils.getContext();
-                resources = context.getResources();
-                packageName = context.getPackageName();
-            }
-            resolved = true;
-            if (resources != null) {
-                final int identifier = resources.getIdentifier(value, "string", packageName);
-                if (identifier == 0)
-                    Logger.printException(() -> "Resource not found: " + value);
-                else
-                    value = resources.getString(identifier);
-            } else {
-                Logger.printException(() -> "Could not resolve resources!");
+            synchronized (this) {
+                // Checked again under the lock: two threads resolving at once wrote `value` one after the
+                // other, and one that read no resources could put the bare name back over the text.
+                if (!resolved) {
+                    if (resources == null || packageName == null) {
+                        var context = Utils.getContext();
+                        resources = context.getResources();
+                        packageName = context.getPackageName();
+                    }
+                    // `resolved` is set only after the text is in `value`: it was set before the lookup, so another
+                    // thread could see it and get the bare resource name.
+                    final String name = value;
+                    String text = name;
+                    if (resources != null) {
+                        final int identifier = resources.getIdentifier(name, "string", packageName);
+                        if (identifier == 0) {
+                            Logger.printException(() -> "Resource not found: " + name);
+                        } else {
+                            text = resources.getString(identifier);
+                        }
+                    } else {
+                        Logger.printException(() -> "Could not resolve resources!");
+                    }
+                    value = text;
+                    resolved = true;
+                }
             }
         }
         return value;
