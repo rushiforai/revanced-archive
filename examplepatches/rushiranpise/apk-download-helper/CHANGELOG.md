@@ -6,6 +6,36 @@ matches the tag (see `tools/release-notes.sh`), so a new version needs a section
 before it is tagged. Commit subjects are only used as a fallback when a section is
 missing.
 
+## 7.5.0 - 2026-12-23
+
+Morphe Helper now also runs on desktop: a single JAR download helper for Morphe Desktop ships with each release.
+
+### New
+
+- **Desktop helper for Morphe Desktop**: the releases page now includes `apk-download-helper-desktop-vX.Y.Z.jar`. Run it once with Java 21 or newer and it registers itself with Morphe Desktop, or add it by hand under **Settings -> System -> APK download helpers -> Add helper...**. When Morphe Desktop needs an original APK, the helper uses the same Fast Mode flow as the app: it walks APKMirror, Uptodown, APKPure, APKCube and Morphe Link, downloads the file, checks the source's SHA-256 when it publishes one, checks the real manifest, and reports progress to Morphe Desktop. Split archives are accepted and keep their own extension (XAPK stays XAPK, and a split container is never saved as a plain APK).
+- **Desktop limits**: the helper runs headless, so a source that needs a captcha or Cloudflare check is skipped and the next source is tried. Aurora and Play are not included on desktop because they need Android device profiles. VirusTotal scanning and the in-app captcha browser stay Android-only.
+
+## 7.4.0 - 2026-12-23
+
+The update prompt is now a bottom sheet with the changelog and a ready-to-install state, update checks moved to Info, and saved APK versions no longer overwrite each other.
+
+### New
+
+- **Redesigned update prompt**: when a newer release is out, the prompt opens as a bottom sheet that shows the installed and new version, with a progress bar while it downloads. **Changelog** opens the full release notes. After the download, Android's installer opens and the sheet stays as **Ready to install**, so if you close the installer you can tap **Install** again without downloading the file again.
+- **Cancel and skip**: **Cancel** snoozes the update prompt for 24 hours. **Skip this version** stops the prompt for that release; the next release will prompt again. The sheet only shows in **Notify** mode; **Shizuku** mode keeps installing silently.
+
+### Changed
+
+- **Update checks moved to Info**: **Settings -> Updates** now holds only the update preferences: in-app update popup, update channel, update mode, Shizuku access and battery optimization. **Settings -> About -> Info** has the current version, **Check for updates**, **Download and install** and **Install via Shizuku**. Update notifications and the update badge in Morphe Helper open that Info page.
+
+### Fixed
+
+- **Saved APK versions stay side by side**: saving to `Downloads/Morphe Helper` or a custom folder now picks a unique name such as `app (1).apk` when the name is already taken, so an earlier version is kept instead of overwritten. Each saved version keeps its own history record.
+
+### Contributors
+
+- [darkbyteprojects](https://github.com/darkbyteprojects): update prompt sheet and update/info settings reorganization (#94); unique names for saved APK versions (#96).
+
 ## 7.3.1 - 2026-12-15
 
 Fast Mode asks every source for a split archive before it takes a plain APK.
