@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23 04:57 UTC",
+  "generatedAt": "2026-12-24 04:56 UTC",
   "configFile": "Revanced_archive_config_v1.json",
   "configVersion": 1,
   "repoCount": 126,
@@ -7913,12 +7913,12 @@
       "createdDate": "2026-08-06",
       "updatedDate": "2026-08-06",
       "latestChanges": {
-        "title": "1.7.0 (2026-12-17)",
-        "date": "2026-12-17",
+        "title": "1.8.0 (2026-12-23)",
+        "date": "2026-12-23",
         "items": [
           {
             "category": "New Features",
-            "text": "**mtools:** add Pro unlock patch for tk.toolkeys.mtools"
+            "text": "**calistree:** add 6.2.4 Pro unlock support"
           }
         ]
       },
@@ -9120,12 +9120,12 @@
       "createdDate": "2026-07-23",
       "updatedDate": "2026-07-23",
       "latestChanges": {
-        "title": "1.6.7 (2026-12-22)",
-        "date": "2026-12-22",
+        "title": "1.7.0 (2026-12-23)",
+        "date": "2026-12-23",
         "items": [
           {
-            "category": "\ud83d\udc1b Bug Fixes",
-            "text": "Update Google Photos compatibility declaration"
+            "category": "\u2728 New Features",
+            "text": "**Google Photos:** Add support for 8.2.1.1030128190"
           }
         ]
       },
@@ -9317,20 +9317,12 @@
       "createdDate": "2026-08-05",
       "updatedDate": "2026-08-05",
       "latestChanges": {
-        "title": "1.0.9 (2026-12-11)",
-        "date": "2026-12-11",
+        "title": "1.0.10 (2026-12-23)",
+        "date": "2026-12-23",
         "items": [
           {
-            "category": "\ud83d\udc1b Bug Fixes",
-            "text": "keep .github/ strictly fork-owned during upstream sync"
-          },
-          {
-            "category": "\ud83d\udc1b Bug Fixes",
-            "text": "PatchListGenerator for morphe-patches plugin 2.x"
-          },
-          {
             "category": "\ud83d\ude80 Updated App Support",
-            "text": "add SeriesGuide v2026.6.0 target"
+            "text": "add SeriesGuide v2026.6.1 target"
           }
         ]
       },
@@ -15631,12 +15623,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -15726,12 +15718,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -16341,12 +16333,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -17869,8 +17861,8 @@
       ],
       "patches": [
         "Disable PairIP DRM",
-        "Unlock Premium",
-        "Unlock premium"
+        "Unlock premium",
+        "Unlock Premium"
       ],
       "patchDetails": [
         {
@@ -17878,12 +17870,12 @@
           "description": "Disables PairIP signature verification and Google Play LVL license check. Required for the app to launch after re-signing."
         },
         {
-          "name": "Unlock Premium",
-          "description": "Unlocks all premium features by forcing the premium state to true in the purchase manager."
-        },
-        {
           "name": "Unlock premium",
           "description": "Unlocks all AT4K premium features by forcing the premium status to true."
+        },
+        {
+          "name": "Unlock Premium",
+          "description": "Unlocks all premium features by forcing the premium state to true in the purchase manager."
         }
       ],
       "versions": [
@@ -21294,12 +21286,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -24091,8 +24083,8 @@
       "patches": [
         "AMOLED dark theme",
         "Disable tracking",
-        "Unlock Premium",
-        "Unlock premium"
+        "Unlock premium",
+        "Unlock Premium"
       ],
       "patchDetails": [
         {
@@ -24104,12 +24096,12 @@
           "description": "Stops the Google Mobile Ads SDK from starting and reading the advertising ID."
         },
         {
-          "name": "Unlock Premium",
-          "description": "Unlock Premium Features in app."
-        },
-        {
           "name": "Unlock premium",
           "description": "Unlocks the HalfBlur effect."
+        },
+        {
+          "name": "Unlock Premium",
+          "description": "Unlock Premium Features in app."
         }
       ],
       "versions": [
@@ -26459,12 +26451,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/logm1lo/logm1lo-patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/logm1lo.png?size=96",
           "latestChanges": {
-            "title": "1.7.0 (2026-12-17)",
-            "date": "2026-12-17",
+            "title": "1.8.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
                 "category": "New Features",
-                "text": "**mtools:** add Pro unlock patch for tk.toolkeys.mtools"
+                "text": "**calistree:** add 6.2.4 Pro unlock support"
               }
             ]
           },
@@ -26491,7 +26483,8 @@
             "5.9.1",
             "6.1.5",
             "6.1.6",
-            "6.1.7"
+            "6.1.7",
+            "6.2.4"
           ]
         }
       ],
@@ -26515,7 +26508,8 @@
         "5.9.1",
         "6.1.5",
         "6.1.6",
-        "6.1.7"
+        "6.1.7",
+        "6.2.4"
       ],
       "iconColor": "#4CAF50",
       "iconUrl": ""
@@ -35402,8 +35396,8 @@
       ],
       "patches": [
         "Disable analytics",
-        "Disable telemetry",
         "Disable Telemetry",
+        "Disable telemetry",
         "Disable update check",
         "Enable premium features",
         "GMS sign-in bypass",
@@ -35447,11 +35441,11 @@
           "description": "Suppresses Truecaller's CleverTap behavioural event tracking to prevent user-activity telemetry."
         },
         {
-          "name": "Disable telemetry",
+          "name": "Disable Telemetry",
           "description": "Disables AppStartTracker and other telemetry points."
         },
         {
-          "name": "Disable Telemetry",
+          "name": "Disable telemetry",
           "description": "Disables AppStartTracker and other telemetry points."
         },
         {
@@ -39179,12 +39173,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -39868,12 +39862,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/logm1lo/logm1lo-patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/logm1lo.png?size=96",
           "latestChanges": {
-            "title": "1.7.0 (2026-12-17)",
-            "date": "2026-12-17",
+            "title": "1.8.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
                 "category": "New Features",
-                "text": "**mtools:** add Pro unlock patch for tk.toolkeys.mtools"
+                "text": "**calistree:** add 6.2.4 Pro unlock support"
               }
             ]
           },
@@ -42638,12 +42632,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -45786,12 +45780,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -49806,12 +49800,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -50094,12 +50088,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -50129,7 +50123,8 @@
             }
           ],
           "versions": [
-            "7.92.0.977185651"
+            "7.92.0.977185651",
+            "8.2.1.1030128190"
           ]
         },
         {
@@ -50254,7 +50249,8 @@
       ],
       "versions": [
         "7.92.0.977185651",
-        "7.98.0.1007591100"
+        "7.98.0.1007591100",
+        "8.2.1.1030128190"
       ],
       "iconColor": "#FC3F3C",
       "iconUrl": ""
@@ -50345,12 +50341,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -51824,12 +51820,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -53568,12 +53564,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -57796,12 +57792,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -61442,12 +61438,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -65504,12 +65500,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -66079,12 +66075,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -67215,8 +67211,8 @@
       ],
       "patches": [
         "Increase displayed cards limit",
-        "Unlock Premium",
-        "Unlock premium"
+        "Unlock premium",
+        "Unlock Premium"
       ],
       "patchDetails": [
         {
@@ -67224,12 +67220,12 @@
           "description": "Raises the Displayed cards maximum of media rows from 20 to 100."
         },
         {
-          "name": "Unlock Premium",
-          "description": "Unlocks all Monet Launcher premium features by forcing the billing cache to always report premium as active."
-        },
-        {
           "name": "Unlock premium",
           "description": "Unlocks Monet Premium."
+        },
+        {
+          "name": "Unlock Premium",
+          "description": "Unlocks all Monet Launcher premium features by forcing the billing cache to always report premium as active."
         }
       ],
       "versions": [
@@ -68337,12 +68333,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/logm1lo/logm1lo-patches/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/logm1lo.png?size=96",
           "latestChanges": {
-            "title": "1.7.0 (2026-12-17)",
-            "date": "2026-12-17",
+            "title": "1.8.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
                 "category": "New Features",
-                "text": "**mtools:** add Pro unlock patch for tk.toolkeys.mtools"
+                "text": "**calistree:** add 6.2.4 Pro unlock support"
               }
             ]
           },
@@ -73073,12 +73069,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -73252,12 +73248,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -77209,12 +77205,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -79356,12 +79352,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -79574,12 +79570,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -81293,12 +81289,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -86301,17 +86297,17 @@
         }
       ],
       "patches": [
-        "Unlock Premium",
-        "Unlock premium"
+        "Unlock premium",
+        "Unlock Premium"
       ],
       "patchDetails": [
         {
-          "name": "Unlock Premium",
-          "description": "Forces the subscription gate to report an unlimited subscription, removing ads and the upgrade prompt. Constructs a minimal fake Purchase to prevent NPE/IOOB in call sites that dereference getProducts().get(0)."
-        },
-        {
           "name": "Unlock premium",
           "description": "Unlocks all regions. Removes ads and the upgrade button."
+        },
+        {
+          "name": "Unlock Premium",
+          "description": "Forces the subscription gate to report an unlimited subscription, removing ads and the upgrade prompt. Constructs a minimal fake Purchase to prevent NPE/IOOB in call sites that dereference getProducts().get(0)."
         }
       ],
       "versions": [
@@ -93610,20 +93606,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RoundSalmon4/morphe-patches-template/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RoundSalmon4.png?size=96",
           "latestChanges": {
-            "title": "1.0.9 (2026-12-11)",
-            "date": "2026-12-11",
+            "title": "1.0.10 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "keep .github/ strictly fork-owned during upstream sync"
-              },
-              {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "PatchListGenerator for morphe-patches plugin 2.x"
-              },
-              {
                 "category": "\ud83d\ude80 Updated App Support",
-                "text": "add SeriesGuide v2026.6.0 target"
+                "text": "add SeriesGuide v2026.6.1 target"
               }
             ]
           },
@@ -93652,7 +93640,8 @@
             "2026.5.1",
             "2026.5.2",
             "2026.5.3",
-            "2026.6.0"
+            "2026.6.0",
+            "2026.6.1"
           ]
         }
       ],
@@ -93677,7 +93666,8 @@
         "2026.5.1",
         "2026.5.2",
         "2026.5.3",
-        "2026.6.0"
+        "2026.6.0",
+        "2026.6.1"
       ],
       "iconColor": "#E53935",
       "iconUrl": ""
@@ -98954,12 +98944,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -109823,12 +109813,12 @@
           "changelogUrl": "https://raw.githubusercontent.com/RookieEnough/De-Vanced/main/CHANGELOG.md",
           "avatarUrl": "https://github.com/RookieEnough.png?size=96",
           "latestChanges": {
-            "title": "1.6.7 (2026-12-22)",
-            "date": "2026-12-22",
+            "title": "1.7.0 (2026-12-23)",
+            "date": "2026-12-23",
             "items": [
               {
-                "category": "\ud83d\udc1b Bug Fixes",
-                "text": "Update Google Photos compatibility declaration"
+                "category": "\u2728 New Features",
+                "text": "**Google Photos:** Add support for 8.2.1.1030128190"
               }
             ]
           },
@@ -109869,8 +109859,8 @@
         "Fix chat time after draft",
         "Floating navigation bar",
         "GmsCore support",
-        "Hide Ads",
         "Hide ads",
+        "Hide Ads",
         "Hide foldered groups",
         "Hide image remix",
         "Hide More screen items",
@@ -109953,12 +109943,12 @@
           "description": "Signs in through GmsCore instead of Google Play Services. Google Drive backup and restore work only with this patch. Requires GmsCore to be installed."
         },
         {
-          "name": "Hide Ads",
-          "description": "Hides ad banners between chats."
-        },
-        {
           "name": "Hide ads",
           "description": "Hides ads in the chat list, the More screen, Explore, search and after calls."
+        },
+        {
+          "name": "Hide Ads",
+          "description": "Hides ad banners between chats."
         },
         {
           "name": "Hide foldered groups",
@@ -120559,12 +120549,12 @@
       "avatarUrl": "https://github.com/RookieEnough.png?size=96",
       "patchCount": 1,
       "latestChanges": {
-        "title": "1.6.7 (2026-12-22)",
-        "date": "2026-12-22",
+        "title": "1.7.0 (2026-12-23)",
+        "date": "2026-12-23",
         "items": [
           {
-            "category": "\ud83d\udc1b Bug Fixes",
-            "text": "Update Google Photos compatibility declaration"
+            "category": "\u2728 New Features",
+            "text": "**Google Photos:** Add support for 8.2.1.1030128190"
           }
         ]
       },
@@ -121162,12 +121152,12 @@
       "createdDate": "2026-08-06",
       "updatedDate": "2026-08-06",
       "latestChanges": {
-        "title": "1.7.0 (2026-12-17)",
-        "date": "2026-12-17",
+        "title": "1.8.0 (2026-12-23)",
+        "date": "2026-12-23",
         "items": [
           {
             "category": "New Features",
-            "text": "**mtools:** add Pro unlock patch for tk.toolkeys.mtools"
+            "text": "**calistree:** add 6.2.4 Pro unlock support"
           }
         ]
       },
@@ -121377,20 +121367,12 @@
       "createdDate": "2026-08-05",
       "updatedDate": "2026-08-05",
       "latestChanges": {
-        "title": "1.0.9 (2026-12-11)",
-        "date": "2026-12-11",
+        "title": "1.0.10 (2026-12-23)",
+        "date": "2026-12-23",
         "items": [
           {
-            "category": "\ud83d\udc1b Bug Fixes",
-            "text": "keep .github/ strictly fork-owned during upstream sync"
-          },
-          {
-            "category": "\ud83d\udc1b Bug Fixes",
-            "text": "PatchListGenerator for morphe-patches plugin 2.x"
-          },
-          {
             "category": "\ud83d\ude80 Updated App Support",
-            "text": "add SeriesGuide v2026.6.0 target"
+            "text": "add SeriesGuide v2026.6.1 target"
           }
         ]
       },
