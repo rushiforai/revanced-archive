@@ -12,12 +12,18 @@ export THEOS
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = ValencedTweak
+ValencedTweak_LOGOS_DEFAULT_GENERATOR = libhooker
 
 ValencedTweak_FILES = $(wildcard Sources/*.x Sources/*.xm Sources/*.m Sources/*.mm Sources/**/*.x Sources/**/*.xm Sources/**/*.m Sources/**/*.mm)
 ValencedTweak_CFLAGS = -fobjc-arc -DPACKAGE_VERSION='@"$(THEOS_PACKAGE_BASE_VERSION)"' -DVERSION_CODE='@"$(VERSION_CODE)"' -I$(THEOS_PROJECT_DIR)/Headers
 ValencedTweak_CCFLAGS = -std=c++17 -Wno-c++11-narrowing -I$(THEOS_PROJECT_DIR)/Headers
 ValencedTweak_FRAMEWORKS = Foundation UIKit CoreGraphics CoreText CoreFoundation UniformTypeIdentifiers
 ValencedTweak_LDFLAGS = -undefined dynamic_lookup -lz
+
+ifneq ($(filter-out 0 false,$(VALENCED_FORCE_SHELLED)),)
+ValencedTweak_CFLAGS += -DVALENCED_FORCE_SHELLED
+ValencedTweak_CCFLAGS += -DVALENCED_FORCE_SHELLED
+endif
 
 ifneq ($(VALENCED_CORE_LIB),)
 ValencedTweak_LDFLAGS += -Wl,-force_load,$(VALENCED_CORE_LIB)
