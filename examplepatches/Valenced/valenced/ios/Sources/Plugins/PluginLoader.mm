@@ -16,9 +16,11 @@ static id ParseJSONObjectOrEmpty(NSString *json) {
 }
 
 #include <dlfcn.h>
+#include <limits.h>
 #include <stdlib.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <UIKit/UIKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <objc/message.h>
 #import <objc/runtime.h>
 #include "shelled.h"
@@ -879,11 +881,27 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     return [NSURL fileURLWithPath:path];
 }
 
+static BOOL VTHImagePathMatches(const char *imageName, const char *raw, const char *resolved) {
+    if (!imageName) return NO;
+    if (strcmp(imageName, raw) == 0) return YES;
+    if (resolved[0] && strcmp(imageName, resolved) == 0) return YES;
+    if (strncmp(imageName, "/private", 8) == 0) {
+        const char *stripped = imageName + 8;
+        if (strcmp(stripped, raw) == 0 || (resolved[0] && strcmp(stripped, resolved) == 0)) return YES;
+    }
+    if (strncmp(raw, "/private", 8) == 0) {
+        if (strcmp(imageName, raw + 8) == 0) return YES;
+    }
+    return NO;
+}
+
 - (NSDictionary<NSString *, Class> *)classesInImageAtPath:(NSString *)path {
     NSMutableDictionary<NSString *, Class> *classes = [NSMutableDictionary dictionary];
     if (!path) return classes;
 
-    NSString *resolvedPath = [path stringByResolvingSymlinksInPath];
+    const char *raw = path.fileSystemRepresentation;
+    char resolved[PATH_MAX];
+    if (!realpath(raw, resolved)) resolved[0] = '\0';
     int count = objc_getClassList(NULL, 0);
     if (count <= 0) return classes;
 
@@ -892,10 +910,9 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     count = objc_getClassList(list, count);
     for (int i = 0; i < count; i++) {
         const char *imageName = class_getImageName(list[i]);
-        if (!imageName) continue;
-        NSString *imagePath = [[NSString stringWithUTF8String:imageName] stringByResolvingSymlinksInPath];
-        if ([imagePath isEqualToString:resolvedPath]) {
-            classes[NSStringFromClass(list[i])] = list[i];
+        if (VTHImagePathMatches(imageName, raw, resolved)) {
+            NSString *name = NSStringFromClass(list[i]);
+            if (name) classes[name] = list[i];
         }
     }
     free(list);
@@ -916,6 +933,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
     }
 
     id<Plugin> plugin = nil;
+    BOOL loadedViaShelled = NO;
 
 #ifdef VALENCED_FORCE_SHELLED
     ValencedLog(@"startNative: forcing Shelled runtime for %@", record.manifest.id);
@@ -961,6 +979,7 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
             record.errorInfo = [PluginErrorInfo errorWithCode:PluginErrorLoadFailed message:@"Shelled interpreter unavailable" stack:nil];
             return nil;
         }
+        loadedViaShelled = YES;
         uint64_t imageHandle = shelled.dlopen(interp, dylibURL.path.UTF8String, RTLD_NOW);
         if (imageHandle == 0) {
             const char *err = shelled.lastError(interp);
@@ -993,14 +1012,15 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
             return nil;
         }
     }
-    [_loadedDylibs addObject:record.manifest.id];
-
     if (!plugin) {
         ValencedLog(@"Ignoring native binary for %@: native plugins are debug-only", record.manifest.id);
         return nil;
     }
+    [_loadedDylibs addObject:record.manifest.id];
 
-    NSDictionary<NSString *, Class> *ownClasses = [self classesInImageAtPath:dylibURL.path];
+    NSDictionary<NSString *, Class> *ownClasses = loadedViaShelled
+        ? @{}
+        : [self classesInImageAtPath:dylibURL.path];
     for (NSString *otherId in _pluginClasses) {
         for (NSString *name in ownClasses) {
             if (_pluginClasses[otherId][name]) {
@@ -1408,32 +1428,31 @@ NSString *PluginErrorCodeString(PluginErrorCode code) {
 }
 
 - (void)presentFilePickerForInstall {
-    Class pickerClass = NSClassFromString(@"UIDocumentPickerViewController");
-    if (!pickerClass) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIDocumentPickerViewController *picker =
+            [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.zip-archive"]]
+                                                                     asCopy:YES];
 
-    SEL sel = @selector(initWithDocumentTypes:inMode:);
-    if (![pickerClass respondsToSelector:sel]) return;
-    id picker = ((id (*)(Class, SEL, NSArray *, NSInteger))objc_msgSend)(pickerClass, sel, @[@"public.zip-archive", @"public.zip"], 0);
-    if (!picker) return;
+        UIViewController *root = nil;
+        for (UIWindow *window in [UIApplication sharedApplication].windows) {
+            if (window.isKeyWindow) { root = window.rootViewController; break; }
+        }
+        while (root.presentedViewController) root = root.presentedViewController;
+        if (!root) return;
 
-    UIViewController *root = [UIApplication sharedApplication].windows.firstObject.rootViewController;
-    if (!root) return;
+        PluginFilePickerDelegate *delegate = [[PluginFilePickerDelegate alloc] initWithLoader:self];
+        picker.delegate = delegate;
 
-    id delegate = [[PluginFilePickerDelegate alloc] initWithLoader:self];
-    SEL setDelegate = @selector(setDelegate:);
-    ((void (*)(id, SEL, id))objc_msgSend)(picker, setDelegate, delegate);
+        static char kPickerDelegateKey;
+        objc_setAssociatedObject(picker, &kPickerDelegateKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    static char kPickerDelegateKey;
-    objc_setAssociatedObject(picker, &kPickerDelegateKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (picker.popoverPresentationController) {
+            picker.popoverPresentationController.sourceView = root.view;
+            picker.popoverPresentationController.sourceRect = root.view.bounds;
+        }
 
-    id popover = ((id (*)(id, SEL))objc_msgSend)(picker, @selector(popoverPresentationController));
-    if (popover) {
-        ((void (*)(id, SEL, id))objc_msgSend)(popover, @selector(setSourceView:), root.view);
-        ((void (*)(id, SEL, CGRect))objc_msgSend)(popover, @selector(setSourceRect:), root.view.bounds);
-    }
-
-    SEL present = @selector(presentViewController:animated:completion:);
-    ((void (*)(id, SEL, id, BOOL, void *))objc_msgSend)(root, present, picker, YES, NULL);
+        [root presentViewController:picker animated:YES completion:nil];
+    });
 }
 
 @end
@@ -1518,7 +1537,8 @@ static NSMutableDictionary<NSString *, PluginRecord *> *pendingInstalls(void) {
     if (!url) return;
 
     BOOL secured = [url startAccessingSecurityScopedResource];
-    NSString *copyPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"plugin-import-%@.%@", [[NSUUID UUID] UUIDString], url.pathExtension ?: @"zip"]];
+    NSString *ext = url.pathExtension.length > 0 ? url.pathExtension : @"zip";
+    NSString *copyPath = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"plugin-import-%@.%@", [[NSUUID UUID] UUIDString], ext]];
     NSError *copyError = nil;
     [[NSFileManager defaultManager] copyItemAtPath:url.path toPath:copyPath error:&copyError];
     if (secured) [url stopAccessingSecurityScopedResource];
