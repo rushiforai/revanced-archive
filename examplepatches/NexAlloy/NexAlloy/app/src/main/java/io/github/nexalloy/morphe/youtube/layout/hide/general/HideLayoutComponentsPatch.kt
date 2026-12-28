@@ -327,7 +327,8 @@ val HideLayoutComponents = patch(
                         SwitchPreference("morphe_unwatched_videos_home"),
                         SwitchPreference("morphe_unwatched_videos_subscriptions"),
                         SwitchPreference("morphe_unwatched_videos_search"),
-                        SwitchPreference("morphe_unwatched_videos_channels")
+                        SwitchPreference("morphe_unwatched_videos_channels"),
+                        SwitchPreference("morphe_unwatched_videos_related")
                     )
                 ),
                 screenInfoPreferenceCategory(
@@ -469,6 +470,7 @@ val HideLayoutComponents = patch(
                     SwitchPreference("morphe_hide_account_menu_downloads"),
                     SwitchPreference("morphe_hide_account_menu_liked_videos"),
                     SwitchPreference("morphe_hide_account_menu_watch_later"),
+                    SwitchPreference("morphe_hide_account_menu_your_videos"),
                     SwitchPreference("morphe_hide_account_menu_privacy_tos_footer")
                 )
             )
@@ -796,21 +798,18 @@ val HideLayoutComponents = patch(
     // region collapse filtered boxes of the fullscreen engagement panel
 
     // The box keeps its rounded border and padding when the element in it is filtered.
-    val measure = MetadataHighlightsColumnMeasureFingerprint.method
-    val superMeasure = measure.declaringClass.superclass!!.getDeclaredMethod(
-        "onMeasure", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
-    )
+    // NexAlloy: both measurement branches return immediately after super.onMeasure.
+    // Apply the result to the column without hooking every LinearLayout.
     val setMeasuredDimension = View::class.java.getDeclaredMethod(
         "setMeasuredDimension", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
     ).apply { isAccessible = true }
-    measure.hookMethod(scopedHook(superMeasure) {
+    MetadataHighlightsColumnMeasureFingerprint.hookMethod {
         after {
-            if (it.thisObject === outerParam.thisObject && !it.hasThrowable() &&
-                LayoutComponentsFilter.isEngagementPanelBoxEmpty(it.thisObject as ViewGroup)) {
+            if (!it.hasThrowable() && LayoutComponentsFilter.isEngagementPanelBoxEmpty(it.thisObject as ViewGroup)) {
                 setMeasuredDimension.invoke(it.thisObject, 0, 0)
             }
         }
-    })
+    }
 
     // endregion
 
@@ -892,16 +891,16 @@ val HideLayoutComponents = patch(
     overrideRelatedVideoOverlay(LayoutComponentsFilter::hideInRelatedVideos)
 
     val panelSubheader = getIdIdentifier("panel_subheader")
-    val setVisibility = View::class.java.getDeclaredMethod("setVisibility", Int::class.javaPrimitiveType)
-    PanelSubheaderFingerprint.hookMethod(scopedHook(setVisibility) {
+    // NexAlloy: the binder's final action sets the subheader visibility.
+    // Inspect the bound view here, outside the global View.setVisibility path.
+    PanelSubheaderFingerprint.hookMethod {
         after {
-            val view = it.thisObject as View
-            // hideInComments calls setVisibility(GONE) on this same view.
-            if (innerDepth == 0 && it.args[0] != View.GONE && view.id == panelSubheader) {
-                CommentsFilter.hideInComments(view)
-            }
+            if (it.hasThrowable() || it.args[1] == null) return@after
+            val panel = it.args[0] as? ViewGroup ?: return@after
+            val view = panel.findViewById<View>(panelSubheader) ?: return@after
+            if (view.visibility == View.VISIBLE) CommentsFilter.hideInComments(view)
         }
-    })
+    }
 
     // endregion
 
