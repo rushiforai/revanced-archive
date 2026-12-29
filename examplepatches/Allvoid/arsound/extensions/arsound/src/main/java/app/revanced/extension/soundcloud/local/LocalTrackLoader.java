@@ -24,37 +24,14 @@ import app.revanced.extension.soundcloud.shared.Rx;
  * at a time in the background. The loaded tracks are cached; playlists are told to reload when a batch is done.
  */
 final class LocalTrackLoader {
-    private static final Map<String, Object> LOCAL_TRACK_CACHE = new ConcurrentHashMap<>();
+    private static final LocalTrackCache CACHE = new LocalTrackCache(256);
     /** Files queued for or in a background load: a list refresh does not queue them again. */
     private static final Set<String> LOADING = ConcurrentHashMap.newKeySet();
     /** When a file last failed to load in the background, so a file that never loads is not retried at every refresh. */
     private static final Map<String, Long> LOAD_FAILED_AT = new ConcurrentHashMap<>();
-    /** The file behind each cache key, so one changed file can be forgotten without reloading all the others. */
-    private static final Map<String, LoadedFile> FILES = new ConcurrentHashMap<>();
-
-    /** An imported file as it was when its track was read. */
-    private static final class LoadedFile {
-        final File file;
-        final long modified;
-
-        LoadedFile(File file) {
-            this.file = file;
-            this.modified = file.lastModified();
-        }
-
-        /** True if the file is gone or was written again since its tags were read. */
-        boolean isStale() {
-            return !file.exists() || file.lastModified() != modified;
-        }
-    }
     private static final long LOAD_RETRY_MS = 30_000;
     private static final long BACKGROUND_TIMEOUT_MS = 5_000;
-    /**
-     * SoundCloud reads the metadata of all files with one shared MediaMetadataRetriever, which breaks when
-     * loads overlap (wrong or garbled metadata, a native abort), so files load one at a time. Fair, so the
-     * list refresh waiting within its budget is not starved by the background loads.
-     */
-    /** One read of a file's tags at a time, held until the read has really ended. */
+    /** Bound concurrent native metadata reads for list loads, including reads that outlive their timeout. */
     private static final java.util.concurrent.Semaphore READ_SLOT = new java.util.concurrent.Semaphore(1, true);
     /** The files whose read runs now. */
     private static final Set<String> IN_FLIGHT = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
@@ -91,21 +68,92 @@ final class LocalTrackLoader {
         return repository.getClass().getMethod("track", trackUrnClass, strategyClass(loader));
     }
 
-    /** The loaded track of an imported file, or null if it is not loaded yet. */
+    /** Cached reflection handles for building {@code SingleItemResponse$Found$Fresh} without repeated lookups. */
+    private static volatile Object freshCompanion;
+    private static volatile Method freshInvoke;
+
+    /** The loaded track of an imported file, or null if it is not loaded yet or its file changed on disk. */
     static Object cached(Object urn) {
-        return LOCAL_TRACK_CACHE.get(String.valueOf(urn));
+        return urn == null ? null : CACHE.get(Urns.cacheKey(urn), false);
     }
 
-    /** True once the track of an imported file is loaded, so a list can draw it right away. */
+    /** Keep this row available across refreshes of a playlist or the likes. */
+    static Object cachedForList(Object urn) {
+        return urn == null ? null : CACHE.get(Urns.cacheKey(urn), true);
+    }
+
+    /** True once the track of an imported file is loaded and up to date, so a list can draw it right away. */
     static boolean isLoaded(Object urn) {
-        return LOCAL_TRACK_CACHE.containsKey(String.valueOf(urn));
+        return cachedForList(urn) != null;
+    }
+
+    /**
+     * A fresh {@link android.media.MediaMetadataRetriever} per local file read.
+     * <p>
+     * SoundCloud injects one singleton {@code MediaMetadataRetriever} into {@code LocalFileMetadataExtractor}
+     * with no synchronization, and {@code LocalFileMetadata} swallows {@code setDataSource} failures. Concurrent
+     * player/pager/notification reads therefore raced and left the previous track's title, duration and cover on
+     * the next track (#242). Isolating each read removes the race and prevents stale-tag bleed.
+     */
+    static android.media.MediaMetadataRetriever newRetriever() {
+        return new android.media.MediaMetadataRetriever();
+    }
+
+    /** Releases a per-call {@link android.media.MediaMetadataRetriever} immediately after tags are read. */
+    static void releaseRetriever(android.media.MediaMetadataRetriever retriever) {
+        if (retriever == null) return;
+        try {
+            retriever.release();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Stores a freshly built local {@code Track} in the shared cache so later lookups need no tag reads. */
+    static void cacheTrack(Object track) {
+        if (track == null) return;
+        try {
+            Object urn = app.revanced.extension.soundcloud.shared.Getters.get(track, "getTrackUrn");
+            if (!Urns.isLocalFile(urn)) return;
+            String key = Urns.cacheKey(urn);
+            if (CACHE.put(key, track, Urns.fileOf(urn), false)) LOAD_FAILED_AT.remove(key);
+        } catch (Throwable ex) {
+            Logger.printDebug(() -> "Could not cache local file track: " + ex);
+        }
+    }
+
+    /**
+     * Returns an instant {@code Observable<SingleItemResponse<Track>>} for a cached imported file, or null to let
+     * {@code LocalFileAwareTrackRepository.track()} read the file on disk (which then populates the cache).
+     */
+    static Object cachedTrackObservable(Object urn) {
+        if (!Urns.isLocalFile(urn)) return null;
+        Object track = cached(urn);
+        if (track == null) return null;
+        try {
+            ClassLoader loader = track.getClass().getClassLoader();
+            Object companion = freshCompanion;
+            Method invoke = freshInvoke;
+            if (companion == null || invoke == null) {
+                Class<?> freshClass = Class.forName(
+                        "com.soundcloud.android.foundation.domain.repository.SingleItemResponse$Found$Fresh",
+                        false, loader);
+                companion = freshClass.getField("Companion").get(null);
+                invoke = companion.getClass().getMethod("invoke", Object.class);
+                freshCompanion = companion;
+                freshInvoke = invoke;
+            }
+            Object fresh = invoke.invoke(companion, track);
+            return Rx.justNever(loader, fresh);
+        } catch (Throwable ex) {
+            Logger.printDebug(() -> "Could not serve cached local track " + urn + ": " + ex);
+            return null;
+        }
     }
 
     /** Called when many imported files change at once, so no file is shown from a stale cache entry. */
     static void clearCache() {
-        LOCAL_TRACK_CACHE.clear();
+        CACHE.clear();
         LOAD_FAILED_AT.clear();
-        FILES.clear();
     }
 
     /**
@@ -113,10 +161,7 @@ final class LocalTrackLoader {
      * lists that show them (the likes, the imported playlist) do not empty out and fill again one file at a time.
      */
     static void forget(File file) {
-        for (Map.Entry<String, LoadedFile> entry : FILES.entrySet()) {
-            if (entry.getValue().file.equals(file)) forgetKey(entry.getKey());
-        }
-        // A file that failed to load is not in FILES; a change to the files is a reason to try it again at once.
+        CACHE.forget(file);
         LOAD_FAILED_AT.clear();
     }
 
@@ -125,16 +170,8 @@ final class LocalTrackLoader {
      * the same path is read again. Called when files are added.
      */
     static void forgetStale() {
-        for (Map.Entry<String, LoadedFile> entry : FILES.entrySet()) {
-            if (entry.getValue().isStale()) forgetKey(entry.getKey());
-        }
+        CACHE.forgetStale();
         LOAD_FAILED_AT.clear();
-    }
-
-    private static void forgetKey(String key) {
-        LOCAL_TRACK_CACHE.remove(key);
-        LOAD_FAILED_AT.remove(key);
-        FILES.remove(key);
     }
 
     /**
@@ -144,9 +181,8 @@ final class LocalTrackLoader {
      */
     static Object loadWithin(Object repository, Method track, Object urn, Object strategy, long timeoutMs) {
         boolean locked = false;
-        String key = String.valueOf(urn);
-        // The slot is given back when the read really ends: a wait that ran out leaves the native read going, and a
-        // second read beside it shared SoundCloud's one metadata reader.
+        String key = Urns.cacheKey(urn);
+        // A timeout can leave the native read running. Return the slot only after that read ends.
         java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean();
         Runnable release = () -> {
             if (!released.compareAndSet(false, true)) return;
@@ -172,8 +208,10 @@ final class LocalTrackLoader {
             Object found = Rx.firstWithin(track.invoke(repository, urn, strategy), left, TimeUnit.MILLISECONDS, release);
             Object item = found == null ? null : found.getClass().getMethod("getItem").invoke(found);
             if (item != null) {
-                if (Urns.isLocalFile(urn)) FILES.put(key, new LoadedFile(Urns.fileOf(urn)));
-                LOCAL_TRACK_CACHE.put(key, item);
+                File file = Urns.isLocalFile(urn) ? Urns.fileOf(urn) : null;
+                // A deleted file can still yield a placeholder Track. Reporting a successful
+                // load would refresh the list and immediately queue the missing row again.
+                if (!CACHE.put(key, item, file, true)) return null;
             }
             return item;
         } catch (InterruptedException ex) {
@@ -206,9 +244,9 @@ final class LocalTrackLoader {
     }
 
     static void queue(Object repository, Method track, Object urn, Object strategy) {
-        String key = String.valueOf(urn);
+        String key = Urns.cacheKey(urn);
         // Being read right now (by a list that ran out of time): the read in flight brings it.
-        if (LOCAL_TRACK_CACHE.containsKey(key) || IN_FLIGHT.contains(key)) return;
+        if (CACHE.contains(key) || IN_FLIGHT.contains(key)) return;
         Long failedAt = LOAD_FAILED_AT.get(key);
         if (failedAt != null && System.currentTimeMillis() - failedAt < LOAD_RETRY_MS) return;
         if (!LOADING.add(key)) return;
@@ -239,7 +277,7 @@ final class LocalTrackLoader {
     private static void loadQueued(Object repository, Method track, Object urn, Object strategy, String key) {
         try {
             // The list refresh may have loaded it within its budget while this one waited in the queue.
-            if (!LOCAL_TRACK_CACHE.containsKey(key)) {
+            if (!CACHE.contains(key)) {
                 if (loadWithin(repository, track, urn, strategy, BACKGROUND_TIMEOUT_MS) != null) {
                     LOAD_FAILED_AT.remove(key);
                     LOADED_SINCE_REFRESH.incrementAndGet();

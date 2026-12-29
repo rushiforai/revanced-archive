@@ -11,8 +11,10 @@ import app.revanced.patcher.extensions.addInstruction
 import app.revanced.patcher.extensions.addInstructions
 import app.revanced.patcher.extensions.getInstruction
 import app.revanced.patcher.extensions.methodReference
+import app.revanced.patcher.extensions.replaceInstruction
 import app.revanced.patcher.gettingFirstMethodDeclaratively
 import app.revanced.patcher.name
+import app.revanced.patcher.parameterTypes
 import app.revanced.patcher.patch.BytecodePatchContext
 import app.revanced.patcher.patch.PatchException
 import app.revanced.patcher.patch.bytecodePatch
@@ -36,6 +38,52 @@ private val BytecodePatchContext.trackUrnsForPlaybackMethod by gettingFirstMetho
     definingClass("Lcom/soundcloud/android/playlists/DefaultPlaylistOperations;")
 }
 
+/** Shuffle-plays a playlist via PlaylistWithTracksRepository (bypasses trackUrnsForPlayback). */
+private val BytecodePatchContext.playlistShufflePlayMethod by gettingFirstMethodDeclaratively {
+    name("apply")
+    definingClass("Lcom/soundcloud/android/libs/engagements/DefaultPlaylistEngagements\$shufflePlay\$1;")
+}
+
+/** Plays a playlist via PlaylistWithTracksRepository (bypasses trackUrnsForPlayback). */
+private val BytecodePatchContext.playlistPlayAllMethod by gettingFirstMethodDeclaratively {
+    name("apply")
+    definingClass("Lcom/soundcloud/android/libs/engagements/DefaultPlaylistEngagements\$playAll\$1;")
+}
+
+/** Plays a track in a playlist context via PlaylistWithTracksRepository. */
+private val BytecodePatchContext.playlistPlayTrackMethod by gettingFirstMethodDeclaratively {
+    name("apply")
+    definingClass("Lcom/soundcloud/android/libs/engagements/DefaultPlaylistEngagements\$playTrack\$1;")
+}
+
+/** Resolves sorted playlist tracks for "Play next" / "Add to queue" via PlaylistWithTracksRepository. */
+private val BytecodePatchContext.playlistSortedTracksMethod by gettingFirstMethodDeclaratively {
+    name("a")
+    definingClass("Lcom/soundcloud/android/libs/engagements/DefaultPlaylistEngagements;")
+    parameterTypes(
+        "Lcom/soundcloud/android/foundation/actions/models/AddToPlayQueueParams;",
+        "Lkotlin/coroutines/jvm/internal/ContinuationImpl;",
+    )
+}
+
+/**
+ * Converts a GenericUrn (such as a PlayQueueItem restored from Room) into a TrackUrn.
+ * Stock code hardcodes the "soundcloud" namespace, turning "sc-local:tracks:local_..." into
+ * "soundcloud:tracks:local_..." and breaking player page & mini-player URN matching.
+ */
+private val BytecodePatchContext.urnToTrackMethod by gettingFirstMethodDeclaratively {
+    name("toTrack")
+    definingClass("Lcom/soundcloud/android/foundation/domain/UrnKt;")
+    parameterTypes("Lcom/soundcloud/android/foundation/domain/Urn;")
+}
+
+/** Nullable counterpart of UrnKt.toTrack, with the same hardcoded "soundcloud" namespace bug. */
+private val BytecodePatchContext.urnToNullableTrackMethod by gettingFirstMethodDeclaratively {
+    name("toNullableTrack")
+    definingClass("Lcom/soundcloud/android/foundation/domain/UrnKt;")
+    parameterTypes("Lcom/soundcloud/android/foundation/domain/Urn;")
+}
+
 /** Saves the edited track list of an own playlist to the server. */
 private val BytecodePatchContext.editPlaylistTracksMethod by gettingFirstMethodDeclaratively {
     name("editPlaylistTracks")
@@ -46,6 +94,18 @@ private val BytecodePatchContext.editPlaylistTracksMethod by gettingFirstMethodD
 private val BytecodePatchContext.localFileAwareTracksMethod by gettingFirstMethodDeclaratively {
     name("tracks")
     definingClass("Lcom/soundcloud/android/data/track/LocalFileAwareTrackRepository;")
+}
+
+/** Single-track lookup; re-reads tags from disk on every player/miniplayer/notification call unless cached. */
+private val BytecodePatchContext.localFileAwareTrackMethod by gettingFirstMethodDeclaratively {
+    name("track")
+    definingClass("Lcom/soundcloud/android/data/track/LocalFileAwareTrackRepository;")
+}
+
+/** StreamPreloader's queue-item filter: tries to HTTP-preload sc-local: files if not filtered out (#242). */
+private val BytecodePatchContext.streamPreloaderTrackFilterMethod by gettingFirstMethodDeclaratively {
+    name("test")
+    definingClass("Lcom/soundcloud/android/playback/StreamPreloader\$subscribe\$6;")
 }
 
 /** The native "Remove from playlist" action of the track menu. */
@@ -113,6 +173,69 @@ internal val playlistTracksPatch = bytecodePatch {
             }
         }
 
+        // Preserve LocalTrackUrn (sc-local: namespace) when converting restored GenericUrns or legacy corrupted TrackUrns.
+        listOf(urnToTrackMethod, urnToNullableTrackMethod).forEach { method ->
+            method.addInstructions(
+                0,
+                """
+                    invoke-static { p0 }, Lcom/soundcloud/android/foundation/domain/UrnKt;->isLocalFile(Lcom/soundcloud/android/foundation/domain/Urn;)Z
+                    move-result v0
+                    if-eqz v0, :arsound_not_local_track
+                    instance-of v0, p0, Lcom/soundcloud/android/foundation/domain/LocalTrackUrn;
+                    if-eqz v0, :arsound_decode_local
+                    check-cast p0, Lcom/soundcloud/android/foundation/domain/LocalTrackUrn;
+                    return-object p0
+                    :arsound_decode_local
+                    invoke-static { p0 }, $ADDITIONS_DESCRIPTOR->toLocalTrack(Ljava/lang/Object;)Ljava/lang/Object;
+                    move-result-object v0
+                    if-eqz v0, :arsound_not_local_track
+                    check-cast v0, Lcom/soundcloud/android/foundation/domain/TrackUrn;
+                    return-object v0
+                    :arsound_not_local_track
+                """,
+            )
+        }
+
+        // DefaultPlaylistEngagements reads PlaylistWithTracks.getTracks() directly for shuffle/play/queue actions.
+        // Replace that call with LocalAdditions.playbackTracksOf(playlistWithTracks) so local playlists and local
+        // additions are included while playlist editors keep seeing only the server tracks.
+        listOf(
+            playlistShufflePlayMethod,
+            playlistPlayAllMethod,
+            playlistPlayTrackMethod,
+            playlistSortedTracksMethod,
+        ).forEach { method ->
+            method.apply {
+                val getTracksIndex = indexOfFirstInstructionOrThrow {
+                    opcode == Opcode.INVOKE_VIRTUAL &&
+                        methodReference?.toString() ==
+                        "Lcom/soundcloud/android/foundation/domain/playlists/PlaylistWithTracks;->getTracks()Ljava/util/List;"
+                }
+                val receiverReg = getInstruction<FiveRegisterInstruction>(getTracksIndex).registerC
+                replaceInstruction(
+                    getTracksIndex,
+                    "invoke-static { v$receiverReg }, $ADDITIONS_DESCRIPTOR->playbackTracksOf(Ljava/lang/Object;)Ljava/util/List;",
+                )
+                if (this === playlistShufflePlayMethod) {
+                    // PlaybackInitiator.playTracksShuffled throws IllegalStateException on an empty list.
+                    val tracksReg = getInstruction<OneRegisterInstruction>(getTracksIndex + 1).registerA
+                    addInstructions(
+                        getTracksIndex + 2,
+                        """
+                            invoke-interface { v$tracksReg }, Ljava/util/List;->isEmpty()Z
+                            move-result v0
+                            if-eqz v0, :arsound_has_shuffle_tracks
+                            sget-object v0, Lcom/soundcloud/android/foundation/actions/EngagementResult${'$'}Failure;->INSTANCE:Lcom/soundcloud/android/foundation/actions/EngagementResult${'$'}Failure;
+                            invoke-static { v0 }, Lio/reactivex/rxjava3/core/Single;->n(Ljava/lang/Object;)Lio/reactivex/rxjava3/internal/operators/single/SingleJust;
+                            move-result-object v0
+                            return-object v0
+                            :arsound_has_shuffle_tracks
+                        """,
+                    )
+                }
+            }
+        }
+
         editPlaylistTracksMethod.addInstructions(
             0,
             """
@@ -125,6 +248,16 @@ internal val playlistTracksPatch = bytecodePatch {
         localFileAwareTracksMethod.insertGuard(
             "invoke-static { p0, p1, p2 }, $ADDITIONS_DESCRIPTOR->tracksWithLocalFiles(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
             GuardExit.ReturnAnswer(castTo = "Lio/reactivex/rxjava3/core/Observable;"),
+        )
+
+        localFileAwareTrackMethod.insertGuard(
+            "invoke-static { p1 }, $ADDITIONS_DESCRIPTOR->trackForLocalFile(Ljava/lang/Object;)Ljava/lang/Object;",
+            GuardExit.ReturnAnswer(castTo = "Lio/reactivex/rxjava3/core/Observable;"),
+        )
+
+        streamPreloaderTrackFilterMethod.insertGuard(
+            "invoke-static { p1 }, $ADDITIONS_DESCRIPTOR->shouldSkipPreload(Ljava/lang/Object;)Z",
+            GuardExit.ReturnFalse,
         )
 
         removeFromPlaylistMethod.insertGuard(

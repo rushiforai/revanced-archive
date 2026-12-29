@@ -183,6 +183,17 @@ public final class Rx {
                 .invoke(null, first, second);
     }
 
+    /**
+     * An Observable that emits {@code value} immediately and never completes, matching SoundCloud's
+     * {@code OperatorsKt.a(Observable.just(value))} used by {@code LocalFileAwareTrackRepository.track()}.
+     */
+    public static Object justNever(ClassLoader loader, Object value) throws Exception {
+        Class<?> observable = type(loader, CORE + "Observable");
+        Object just = find(observable, true, "ObservableJust", Object.class).invoke(null, value);
+        Object never = type(loader, OPERATORS + "ObservableNever").getField("a").get(null);
+        return merge(just, never);
+    }
+
     /** A new {@code PublishRelay}: an Observable that emits whatever is passed to {@link #relayAccept}. */
     public static Object newRelay(ClassLoader loader) throws Exception {
         return type(loader, "com.jakewharton.rxrelay3.PublishRelay").getConstructor().newInstance();
@@ -244,6 +255,15 @@ public final class Rx {
 
     public static Object mapObservable(Object observable, java.util.function.Function<Object, Object> mapper) throws Exception {
         return map(observable, "Observable", "ObservableMap", mapper);
+    }
+
+    /** Filters items emitted by an {@code Observable} without relying on R8-obfuscated operator names. */
+    public static Object filterObservable(Object observable, java.util.function.Predicate<Object> predicate) throws Exception {
+        ClassLoader loader = observable.getClass().getClassLoader();
+        Class<?> base = type(loader, CORE + "Observable");
+        Class<?> predicateClass = type(loader, FUNCTIONS + "Predicate");
+        Object rxPredicate = function(loader, "Predicate", args -> predicate.test(args[0]));
+        return find(base, false, "ObservableFilter", predicateClass).invoke(observable, rxPredicate);
     }
 
     private static Object map(Object source, String baseName, String operatorName,

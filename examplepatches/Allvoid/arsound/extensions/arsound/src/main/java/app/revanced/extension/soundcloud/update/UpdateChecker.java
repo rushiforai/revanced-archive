@@ -30,6 +30,7 @@ import app.revanced.extension.soundcloud.local.WatchFolder;
 import app.revanced.extension.soundcloud.login.LoginLogsButton;
 import app.revanced.extension.soundcloud.network.NetworkBanner;
 import app.revanced.extension.soundcloud.permissions.WelcomePermissions;
+import app.revanced.extension.soundcloud.player.MediaForegroundGuard;
 import app.revanced.extension.soundcloud.player.MiniPlayerRipple;
 import app.revanced.extension.soundcloud.player.VivoMusicCard;
 import app.revanced.extension.soundcloud.search.SearchSourceSwitch;
@@ -44,7 +45,7 @@ import app.revanced.extension.soundcloud.shared.Screens;
 @SuppressWarnings("unused")
 public final class UpdateChecker {
     /** Must match {@code version} in gradle.properties. */
-    public static final String VERSION = "1.4.1";
+    public static final String VERSION = "1.5.0";
 
     public static final String REPOSITORY_URL = "https://github.com/Allvoid/arsound";
     /** The ready APK of every version is posted here. */
@@ -87,6 +88,7 @@ public final class UpdateChecker {
     /** The features that follow the screens, in the order they run on each screen. */
     private static ScreenHooks screenHooks() {
         return new ScreenHooks()
+                .add("media service", activity -> MediaForegroundGuard.onActivityResumed())
                 // The network of an app that is not on screen yet is blocked, so the check starts here.
                 .add("update check", activity -> startCheckOnce())
                 .add("update sheet", activity -> showPendingRelease())
@@ -105,6 +107,8 @@ public final class UpdateChecker {
                 .add("mini player ripple", MiniPlayerRipple::onActivityResumed)
                 .add("motion blur", app.revanced.extension.soundcloud.motion.MotionBlur::onActivityResumed,
                         app.revanced.extension.soundcloud.motion.MotionBlur::onActivityPaused)
+                .add("animated cover", app.revanced.extension.soundcloud.player.AnimatedTrackCover::onActivityResumed,
+                        app.revanced.extension.soundcloud.player.AnimatedTrackCover::onActivityPaused)
                 .add("drm renewal", activity -> app.revanced.extension.soundcloud.offline.DrmLicenseRenewal.onActivityResumed())
                 // Changes kept back to be written together reach the disk before the app may be ended in the background.
                 .add("batched preferences", activity -> {

@@ -32,8 +32,14 @@ public final class SignInStages {
     /** When the browser was opened for a sign-in (uptime), 0 when none is open; cleared by the returning link. */
     private static volatile long browserOpenedAt;
     private static volatile String browserPackage = "unknown";
+    /** Last auth failure kind or error name observed in this session, for {@link SignInHelp}. */
+    private static volatile String lastFailure;
 
     private SignInStages() {
+    }
+
+    static String lastFailure() {
+        return lastFailure;
     }
 
     /**
@@ -46,6 +52,7 @@ public final class SignInStages {
             if (host == null || !host.contains("soundcloud.com")) return;
             SignInStages.browserPackage = browserPackage == null ? "none" : browserPackage;
             browserOpenedAt = SystemClock.uptimeMillis();
+            lastFailure = null;
             Logger.printInfo(() -> "Sign-in: opening the browser " + SignInStages.browserPackage + " for " + host);
         } catch (Throwable ex) {
             Logger.printException(() -> "Sign-in: could not note the browser", ex);
@@ -129,15 +136,19 @@ public final class SignInStages {
             final String kind = simpleName(result.getClass());
             final String stage = stageOf(kind);
             if ("Success".equals(kind)) {
+                lastFailure = null;
                 Logger.printInfo(() -> "Sign-in: SoundCloud let the account in (the browser's token was taken)");
                 app.revanced.extension.soundcloud.local.SavedPlaylist.onSignedIn();
                 return;
             }
-            String reason = "";
+            Object error = null;
             if ("Failure".equals(kind) || "FailedToRegister".equals(kind)) {
-                reason = reasonOf(result, kindsOfFailure(kind));
+                Object event = field(result, kindsOfFailure(kind));
+                if (event != null) error = field(event, "error", "a");
             }
-            final String why = reason;
+            // Keep the error type separate from arbitrary text in the diagnostic log.
+            lastFailure = error == null ? kind : simpleName(error.getClass());
+            final String why = error == null ? "" : reasonOf(error);
             Logger.printInfo(() -> "Sign-in: SoundCloud's answer is \"" + kind + "\"" + stage + why);
         } catch (Throwable ex) {
             Logger.printException(() -> "Sign-in: could not read SoundCloud's answer", ex);
@@ -172,11 +183,7 @@ public final class SignInStages {
      * The name of SoundCloud's error and its text: the answer holds an {@code ErroredEvent} whose first field is the
      * {@code Error} itself. Read by reflection and read defensively: a shape that changed only leaves the line shorter.
      */
-    private static String reasonOf(Object answer, String[] names) {
-        Object event = field(answer, names);
-        if (event == null) return "";
-        Object error = field(event, "error", "a");
-        if (error == null) return "";
+    private static String reasonOf(Object error) {
         String name = simpleName(error.getClass());
         String text = textOf(error);
         return ": " + name + (text.isEmpty() ? "" : " \"" + text + "\"");
