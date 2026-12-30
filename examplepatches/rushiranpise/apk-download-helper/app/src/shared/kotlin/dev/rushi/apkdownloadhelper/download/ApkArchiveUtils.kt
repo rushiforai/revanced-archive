@@ -5,6 +5,7 @@ import dev.rushi.apkdownloadhelper.DOWNLOAD_FILE_KIND_REGEX
 import dev.rushi.apkdownloadhelper.DOWNLOAD_FILE_KIND_SET
 import dev.rushi.apkdownloadhelper.SPLIT_ARCHIVE_FILE_KINDS
 import dev.rushi.apkdownloadhelper.download.*
+import dev.rushi.apkdownloadhelper.sources.namedAbis
 import dev.rushi.apkdownloadhelper.ui.model.DownloadCandidate
 import dev.rushi.apkdownloadhelper.ui.model.DownloadSource
 import dev.rushi.apkdownloadhelper.ui.model.DownloadedApkMetadata
@@ -133,6 +134,47 @@ internal fun File.isSplitApkContainer(): Boolean = runCatching {
         }
     }
 }.getOrDefault(false)
+
+/**
+ * ABIs an open archive holds, read from its contents rather than its file name.
+ *
+ * Looks at `lib/<abi>/` folders in the archive itself, at split APK names, and at
+ * the native libraries inside nested APKs. A split APK whose name names ABIs is not
+ * opened again; the base APK and any split without an ABI name are.
+ */
+internal fun ZipFile.collectArchiveAbis(): Set<String> {
+    val abis = LinkedHashSet<String>()
+    entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+        val lower = entry.name.lowercase(Locale.US)
+        when {
+            lower.startsWith("lib/") -> {
+                entry.name.split('/').getOrNull(1)?.takeIf(String::isNotBlank)?.let(abis::add)
+            }
+            lower.endsWith(".apk") -> {
+                val named = lower.namedAbis()
+                abis.addAll(named)
+                if (named.isEmpty()) {
+                    runCatching {
+                        getInputStream(entry).use { input ->
+                            ZipInputStream(BufferedInputStream(input)).use { nested ->
+                                var child = nested.nextEntry
+                                while (child != null) {
+                                    if (child.name.startsWith("lib/")) {
+                                        child.name.split('/').getOrNull(1)
+                                            ?.takeIf(String::isNotBlank)?.let(abis::add)
+                                    }
+                                    nested.closeEntry()
+                                    child = nested.nextEntry
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return abis
+}
 
 /**
  * True when this file is a standalone APK, whatever its extension says.

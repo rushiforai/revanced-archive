@@ -1,5 +1,8 @@
 package dev.rushi.apkdownloadhelper.ui.screen.helper
 
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
+
 import android.content.ClipData
 import android.content.ContentUris
 import android.content.Context
@@ -72,6 +75,8 @@ import androidx.documentfile.provider.DocumentFile
 import dev.chrisbanes.haze.HazeState
 import dev.rushi.apkdownloadhelper.BuildConfig
 import dev.rushi.apkdownloadhelper.R
+import dev.rushi.apkdownloadhelper.download.collectArchiveAbis
+import dev.rushi.apkdownloadhelper.download.isSplitApkContainer
 import dev.rushi.apkdownloadhelper.download.readDownloadedApkMetadata
 import dev.rushi.apkdownloadhelper.formatHistoryTimestamp
 import dev.rushi.apkdownloadhelper.isHistoryUriUsable
@@ -92,6 +97,7 @@ import dev.rushi.apkdownloadhelper.storage.downloadsCopyDirs
 import dev.rushi.apkdownloadhelper.storage.downloadsCopyRelativePathArgs
 import dev.rushi.apkdownloadhelper.storage.downloadsCopyRelativePathSelection
 import dev.rushi.apkdownloadhelper.storage.trackedCustomDownloadUris
+import dev.rushi.apkdownloadhelper.sources.namedAbis
 import dev.rushi.apkdownloadhelper.ui.shared.appcard.AppListCard
 import dev.rushi.apkdownloadhelper.ui.shared.appcard.FindAppCardLoading
 import dev.rushi.apkdownloadhelper.ui.shared.button.DialogButton
@@ -163,14 +169,6 @@ internal data class ResolvedArchiveDetails(
 internal fun inspectArchiveFile(context: Context, file: File): ResolvedArchiveDetails =
     inspectArchiveUri(context, Uri.fromFile(file), file.name, file)
 
-private fun abiFromName(lower: String): String? = when {
-    "arm64_v8a" in lower || "arm64-v8a" in lower -> "arm64-v8a"
-    "armeabi_v7a" in lower || "armeabi-v7a" in lower -> "armeabi-v7a"
-    "x86_64" in lower -> "x86_64"
-    "x86" in lower -> "x86"
-    else -> null
-}
-
 /** Random-access read of APKM / APKS / XAPK: no full-bundle streaming. */
 private fun inspectBundleFast(context: Context, file: File): ResolvedArchiveDetails? = runCatching {
     java.util.zip.ZipFile(file).use { zip ->
@@ -182,36 +180,35 @@ private fun inspectBundleFast(context: Context, file: File): ResolvedArchiveDeta
         val abis = LinkedHashSet<String>()
         val names = zip.entries().asSequence().map { it.name }.toList()
 
+        // A bad metadata file must not hide the ABIs found in the archive.
         zip.getEntry("info.json")?.let { e ->
-            val json = JSONObject(zip.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8))
-            pkg = json.optString("pname").takeIf { it.isNotBlank() } ?: pkg
-            label = json.optString("app_name").takeIf { it.isNotBlank() } ?: label
-            verName = json.optString("release_version").takeIf { it.isNotBlank() }
-                ?: json.optString("version").takeIf { it.isNotBlank() }
-            val vc = json.optLong("version_code", -1L)
-            if (vc > 0L) verCode = vc
-            json.optString("min_api").toIntOrNull()?.takeIf { it > 0 }?.let { minSdk = it }
-            json.optJSONArray("arches")?.let { arr ->
-                for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(abis::add)
+            runCatching {
+                val json = JSONObject(zip.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8))
+                pkg = json.optString("pname").takeIf { it.isNotBlank() } ?: pkg
+                label = json.optString("app_name").takeIf { it.isNotBlank() } ?: label
+                verName = json.optString("release_version").takeIf { it.isNotBlank() }
+                    ?: json.optString("version").takeIf { it.isNotBlank() }
+                val vc = json.optLong("version_code", -1L)
+                if (vc > 0L) verCode = vc
+                json.optString("min_api").toIntOrNull()?.takeIf { it > 0 }?.let { minSdk = it }
+                json.optJSONArray("arches")?.let { arr ->
+                    for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(abis::add)
+                }
             }
         }
         zip.getEntry("manifest.json")?.let { e ->
-            val json = JSONObject(zip.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8))
-            pkg = json.optString("package_name").takeIf { it.isNotBlank() } ?: pkg
-            label = json.optString("name").takeIf { it.isNotBlank() } ?: label
-            verName = json.optString("version_name").takeIf { it.isNotBlank() } ?: verName
-            val vc = json.optLong("version_code", -1L)
-            if (vc > 0L) verCode = vc
-            json.optString("min_sdk_version").toIntOrNull()?.takeIf { it > 0 }?.let { minSdk = it }
-        }
-        for (name in names) {
-            val lower = name.lowercase(Locale.US)
-            if (lower.startsWith("lib/")) {
-                name.split('/').getOrNull(1)?.takeIf { it.isNotBlank() }?.let(abis::add)
-            } else if (lower.endsWith(".apk")) {
-                abiFromName(lower)?.let(abis::add)
+            runCatching {
+                val json = JSONObject(zip.getInputStream(e).use { it.readBytes() }.toString(Charsets.UTF_8))
+                pkg = json.optString("package_name").takeIf { it.isNotBlank() } ?: pkg
+                label = json.optString("name").takeIf { it.isNotBlank() } ?: label
+                verName = json.optString("version_name").takeIf { it.isNotBlank() } ?: verName
+                val vc = json.optLong("version_code", -1L)
+                if (vc > 0L) verCode = vc
+                json.optString("min_sdk_version").toIntOrNull()?.takeIf { it > 0 }?.let { minSdk = it }
             }
         }
+        // lib/ folders, split APK names, and native libraries inside nested APKs.
+        abis.addAll(zip.collectArchiveAbis())
         // APKS (bundletool) has no metadata file, so read the base split.
         if (verName == null || pkg == null) {
             val base = names.firstOrNull {
@@ -248,24 +245,24 @@ private fun inspectArchiveUri(
 ): ResolvedArchiveDetails {
     val ext = fileName.substringAfterLast('.', "").lowercase(Locale.US)
 
-    if (ext != "apk" && localFile != null && localFile.isFile) {
-        inspectBundleFast(context, localFile)?.let { return it }
+    // A local file is read by its contents, not its name: a split container can be
+    // served as .apk, and a standalone APK can carry a bundle extension.
+    if (localFile != null && localFile.isFile) {
+        if (localFile.isSplitApkContainer()) {
+            inspectBundleFast(context, localFile)?.let { return it }
+        } else {
+            val meta = runCatching { context.readDownloadedApkMetadata(localFile) }.getOrNull()
+            return ResolvedArchiveDetails(
+                packageName = meta?.packageName,
+                versionName = meta?.versionName,
+                versionCode = meta?.versionCode,
+                minSdkVersion = meta?.minSdkVersion,
+                abis = extractAbisFromApkFile(localFile)
+            )
+        }
     }
 
-    // 1. Direct local APK file
-    if (ext == "apk" && localFile != null && localFile.isFile) {
-        val meta = runCatching { context.readDownloadedApkMetadata(localFile) }.getOrNull()
-        val abis = extractAbisFromApkFile(localFile)
-        return ResolvedArchiveDetails(
-            packageName = meta?.packageName,
-            versionName = meta?.versionName,
-            versionCode = meta?.versionCode,
-            minSdkVersion = meta?.minSdkVersion,
-            abis = abis
-        )
-    }
-
-    // 2. Single APK behind a content URI: copy it out so the normal APK reader
+    // 1. Single APK behind a content URI: copy it out so the normal APK reader
     // can parse its package and version, then delete the temporary copy.
     if (ext == "apk" && localFile == null) {
         return runCatching {
@@ -274,21 +271,25 @@ private fun inspectArchiveUri(
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     tmp.outputStream().use { output -> input.copyTo(output) }
                 } ?: error("Could not open the APK")
-                val meta = context.readDownloadedApkMetadata(tmp)
-                ResolvedArchiveDetails(
-                    packageName = meta?.packageName,
-                    versionName = meta?.versionName,
-                    versionCode = meta?.versionCode,
-                    minSdkVersion = meta?.minSdkVersion,
-                    abis = extractAbisFromApkFile(tmp)
-                )
+                if (tmp.isSplitApkContainer()) {
+                    inspectBundleFast(context, tmp) ?: ResolvedArchiveDetails()
+                } else {
+                    val meta = context.readDownloadedApkMetadata(tmp)
+                    ResolvedArchiveDetails(
+                        packageName = meta?.packageName,
+                        versionName = meta?.versionName,
+                        versionCode = meta?.versionCode,
+                        minSdkVersion = meta?.minSdkVersion,
+                        abis = extractAbisFromApkFile(tmp)
+                    )
+                }
             } finally {
                 tmp.delete()
             }
         }.getOrDefault(ResolvedArchiveDetails())
     }
 
-    // 3. Split archive (.apkm, .apks, .xapk) via stream
+    // 2. Split archive (.apkm, .apks, .xapk) via stream
     return runCatching {
         val input = if (localFile != null && localFile.isFile) {
             localFile.inputStream()
@@ -348,12 +349,7 @@ private fun inspectArchiveUri(
                     }
                     // Split APK filenames like split_config.arm64_v8a.apk
                     lower.endsWith(".apk") -> {
-                        when {
-                            "arm64_v8a" in lower || "arm64-v8a" in lower -> abis.add("arm64-v8a")
-                            "armeabi_v7a" in lower || "armeabi-v7a" in lower -> abis.add("armeabi-v7a")
-                            "x86_64" in lower -> abis.add("x86_64")
-                            "x86" in lower -> abis.add("x86")
-                        }
+                        abis.addAll(entryName.namedAbis())
                         if (verName == null && (
                                 lower == "base.apk" ||
                                     lower == "$pkg.apk" ||
@@ -430,20 +426,20 @@ private fun loadAllStoredApkItems(context: Context, settings: HelperSettings): L
 
         val location = entry.storageLocation()
         val fullLabel = when {
-            entry.isCached -> "Cached (temporary)"
-            location == DownloadLocation.INTERNAL -> "Internal app storage"
-            location == DownloadLocation.EXTERNAL -> "Downloads/helper-for-morphe"
+            entry.isCached -> context.getString(R.string.helper_location_cached_temp)
+            location == DownloadLocation.INTERNAL -> context.getString(R.string.helper_location_internal)
+            location == DownloadLocation.EXTERNAL -> context.getString(R.string.helper_location_downloads_path)
             else -> dev.rushi.apkdownloadhelper.storage.customFolderRelativePath(
                 context,
                 uri,
                 settings.downloadCustomTreeUri
-            ) ?: "Custom folder"
+            ) ?: context.getString(R.string.helper_location_custom)
         }
         val shortLabel = when {
-            entry.isCached -> "Cached"
-            location == DownloadLocation.INTERNAL -> "Internal storage"
-            location == DownloadLocation.EXTERNAL -> "Downloads folder"
-            else -> "Custom folder"
+            entry.isCached -> context.getString(R.string.helper_location_cached)
+            location == DownloadLocation.INTERNAL -> context.getString(R.string.helper_location_internal_short)
+            location == DownloadLocation.EXTERNAL -> context.getString(R.string.helper_location_downloads)
+            else -> context.getString(R.string.helper_location_custom)
         }
 
         val saved = entry.details
@@ -581,7 +577,7 @@ private fun untrackedStorageEntries(
             appName = "",
             packageName = "",
             versionName = null,
-            sourceName = "Saved file",
+            sourceName = context.getString(R.string.helper_saved_file_source),
             fileName = name,
             fileKind = name.substringAfterLast('.', "").lowercase(Locale.US),
             uri = key,
@@ -729,6 +725,7 @@ internal fun HelperStandaloneContent(
         }
     }
 
+    val resources = LocalResources.current
     LaunchedEffect(downloadingVersion) {
         val info = availableUpdate ?: return@LaunchedEffect
         val targetVersion = downloadingVersion ?: return@LaunchedEffect
@@ -755,7 +752,7 @@ internal fun HelperStandaloneContent(
                 if (!UpdateManager.openInstaller(context, file)) {
                     Toast.makeText(
                         context,
-                        "Allow installs from this app, then tap Install again.",
+                        resources.getString(R.string.helper_install_permission_prompt),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -765,7 +762,10 @@ internal fun HelperStandaloneContent(
         } catch (error: Exception) {
             Toast.makeText(
                 context,
-                "Update download failed: ${error.message ?: "network error"}",
+                resources.getString(
+                    R.string.helper_update_download_failed,
+                    error.message ?: resources.getString(R.string.helper_update_network_error)
+                ),
                 Toast.LENGTH_LONG
             ).show()
         } finally {
@@ -816,7 +816,7 @@ internal fun HelperStandaloneContent(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching {
-                context.startActivity(Intent.createChooser(share, "Share ${item.fileName}"))
+                context.startActivity(Intent.createChooser(share, resources.getString(R.string.helper_share_file, item.fileName)))
             }
         } else {
             val uris = ArrayList(items.map { it.uri })
@@ -826,7 +826,12 @@ internal fun HelperStandaloneContent(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             runCatching {
-                context.startActivity(Intent.createChooser(share, "Share ${items.size} files"))
+                context.startActivity(
+                    Intent.createChooser(
+                        share,
+                        resources.getQuantityString(R.plurals.helper_share_files, items.size, items.size)
+                    )
+                )
             }
         }
         selectedIds = emptySet()
@@ -850,11 +855,16 @@ internal fun HelperStandaloneContent(
             }
             storedItems = storedItems?.filterNot { target -> deleted.any { it.id == target.id } }
             val message = when {
-                failed.isEmpty() && deleted.size == 1 -> "Deleted ${deleted.single().fileName}"
-                failed.isEmpty() -> "Deleted ${deleted.size} files"
-                deleted.isEmpty() && failed.size == 1 -> "Could not delete ${failed.single().fileName}"
-                deleted.isEmpty() -> "Could not delete ${failed.size} files"
-                else -> "Deleted ${deleted.size} files. Could not delete ${failed.size}."
+                failed.isEmpty() && deleted.size == 1 ->
+                    resources.getString(R.string.settings_history_deleted_single, deleted.single().fileName)
+                failed.isEmpty() ->
+                    resources.getQuantityString(R.plurals.helper_deleted_files, deleted.size, deleted.size)
+                deleted.isEmpty() && failed.size == 1 ->
+                    resources.getString(R.string.settings_history_delete_failed_single, failed.single().fileName)
+                deleted.isEmpty() ->
+                    resources.getQuantityString(R.plurals.helper_could_not_delete_files, failed.size, failed.size)
+                else ->
+                    resources.getString(R.string.helper_delete_summary_partial, deleted.size, failed.size)
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
@@ -867,22 +877,22 @@ internal fun HelperStandaloneContent(
             onDismissRequest = { showDeleteSelectedConfirm = false },
             title = {
                 Text(
-                    text = if (count == 1) "Delete file?" else "Delete $count files?",
+                    text = pluralStringResource(R.plurals.helper_delete_files_title, count, count),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     if (count == 1 && singleName != null) {
-                        "Delete $singleName from storage?"
+                        stringResource(R.string.helper_delete_single_message, singleName)
                     } else {
-                        "Delete $count selected files from storage?"
+                        pluralStringResource(R.plurals.helper_delete_files_message, count, count)
                     }
                 )
             },
             confirmButton = {
                 DialogButton(
-                    text = "Delete",
+                    text = stringResource(R.string.delete),
                     onClick = {
                         showDeleteSelectedConfirm = false
                         deleteSelectedItems()
@@ -893,7 +903,7 @@ internal fun HelperStandaloneContent(
             },
             dismissButton = {
                 DialogButton(
-                    text = "Cancel",
+                    text = stringResource(R.string.cancel),
                     onClick = { showDeleteSelectedConfirm = false },
                     filled = false,
                     modifier = Modifier.fillMaxWidth()
@@ -1027,7 +1037,7 @@ internal fun HelperStandaloneContent(
                                 if (!UpdateManager.openInstaller(context, cachedFile)) {
                                     Toast.makeText(
                                         context,
-                                        "Allow installs from this app, then tap Install again.",
+                                        resources.getString(R.string.helper_install_permission_prompt),
                                         Toast.LENGTH_LONG
                                     ).show()
                                 }
@@ -1138,11 +1148,11 @@ private fun HelperFloatingHeader(
                 ) {
                     GlassHeaderButton(
                         icon = Icons.Outlined.Close,
-                        contentDescription = "Clear selection",
+                        contentDescription = stringResource(R.string.helper_clear_selection_desc),
                         onClick = onClearSelection
                     )
                     Text(
-                        text = "$selectedCount selected",
+                        text = stringResource(R.string.helper_selected_count, selectedCount),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
@@ -1153,7 +1163,7 @@ private fun HelperFloatingHeader(
                     if (totalCount > 1) {
                         GlassHeaderButton(
                             icon = Icons.Outlined.SelectAll,
-                            contentDescription = "Select all",
+                            contentDescription = stringResource(R.string.helper_select_all_desc),
                             active = selectedCount == totalCount,
                             onClick = onSelectAll
                         )
@@ -1161,12 +1171,12 @@ private fun HelperFloatingHeader(
                     // The two requested header actions for selected cards: Share & Delete
                     GlassHeaderButton(
                         icon = Icons.Outlined.Share,
-                        contentDescription = "Share selected",
+                        contentDescription = stringResource(R.string.helper_share_selected_desc),
                         onClick = onShareSelected
                     )
                     GlassHeaderButton(
                         icon = Icons.Outlined.DeleteOutline,
-                        contentDescription = "Delete selected",
+                        contentDescription = stringResource(R.string.helper_delete_selected_desc),
                         onClick = onDeleteSelected
                     )
                 }
@@ -1199,7 +1209,7 @@ private fun HelperFloatingHeader(
                                 maxLines = 1
                             )
                             Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
+                                text = stringResource(R.string.version_tag, BuildConfig.VERSION_NAME),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -1213,11 +1223,12 @@ private fun HelperFloatingHeader(
                     if (!hideTracking) {
                         GlassHeaderButton(
                             icon = Icons.Outlined.Notifications,
-                            contentDescription = "Tracking",
+                            contentDescription = stringResource(R.string.helper_tracking_desc),
                             onClick = onOpenTracking
                         )
                     }
 
+                    val resources = LocalResources.current
                     HelperGlassBoltButton(
                         fastMode = settings.fastMode,
                         onClick = {
@@ -1225,7 +1236,7 @@ private fun HelperFloatingHeader(
                             onSettingsChange(settings.copy(fastMode = enabled))
                             Toast.makeText(
                                 context,
-                                if (enabled) "Fast Mode on" else "Fast Mode off",
+                                resources.getString(if (enabled) R.string.fast_mode_on_desc else R.string.fast_mode_off_desc),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -1284,7 +1295,9 @@ private fun HelperGlassBoltButton(
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = Icons.Outlined.Bolt,
-                contentDescription = if (fastMode) "Fast Mode on" else "Fast Mode off",
+                contentDescription = stringResource(
+                    if (fastMode) R.string.fast_mode_on_desc else R.string.fast_mode_off_desc
+                ),
                 modifier = Modifier.size(20.dp)
             )
         }

@@ -39,11 +39,25 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
     ): List<DownloadCandidate> = when (option) {
         CandidateOption.REQUESTED -> apkPureRequestedCandidates(request)
 
-        CandidateOption.LATEST -> apkPureDirectCandidates(
-            request = request,
-            option = CandidateOption.LATEST,
-            versionCode = null
-        ) ?: apkPureLatestCandidates(request)
+        CandidateOption.LATEST -> {
+            // With ABIs known, ask the ABI-aware update API before the ABI-less direct
+            // shortcut. Remember whether that lookup ran, so an empty answer is not
+            // requested a second time in the fallback chain below.
+            val apiLatest = if (request.availableAbis.isNotEmpty()) {
+                runSourceLookup { apkPureApiLatestCandidates(request) }
+                    .onFailure { Log.w(TAG, "APKPure latest API resolve failed", it) }
+                    .getOrDefault(emptyList())
+            } else {
+                null
+            }
+            apiLatest.orEmpty().ifEmpty {
+                apkPureDirectCandidates(
+                    request = request,
+                    option = CandidateOption.LATEST,
+                    versionCode = null
+                ) ?: apkPureLatestCandidates(request, apiLatest)
+            }
+        }
 
         CandidateOption.MANUAL -> emptyList()
     }
@@ -200,16 +214,21 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
      * falls back to the web flow rather than losing the source.
      */
     private suspend fun apkPureRequestedCandidates(request: HelperRequest): List<DownloadCandidate> {
-        val versionCode = request.requestedVersionCodes.firstOrNull()
         val versionName = request.requestedVersionNames.firstOrNull()
-        // A build code is the cheapest exact lookup. Without one, the version
-        // name is still enough for the direct endpoint, and the history API is
-        // the fallback when the redirect does not name an exact build.
-        if (versionCode != null) {
+        // A build code is the cheapest exact lookup, and the first one (the device's
+        // own build code on a phone request) goes first. The direct URL cannot say
+        // which ABI it serves, so any other requested code waits until the ABI-aware
+        // history lookup has had its turn.
+        val versionCodes = request.requestedVersionCodes
+        versionCodes.firstOrNull()?.let { versionCode ->
             apkPureDirectCandidates(request, CandidateOption.REQUESTED, versionCode, versionName)
                 ?.let { return it }
         }
         apkPureHistoryCandidates(request)?.let { return it }
+        for (versionCode in versionCodes.drop(1)) {
+            apkPureDirectCandidates(request, CandidateOption.REQUESTED, versionCode, versionName)
+                ?.let { return it }
+        }
         apkPureDirectCandidates(request, CandidateOption.REQUESTED, null, versionName)
             ?.let { return it }
         return listOfNotNull(apkPureRequestedCandidate(request))
@@ -302,17 +321,17 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
     private suspend fun apkPureHistoryCandidates(request: HelperRequest): List<DownloadCandidate>? {
         if (!request.hasRequestedVersionRequest) return null
         val response = ctx.prefetch?.takeApkPureHistory(request)
-            ?: runCatching {
+            ?: runSourceLookup {
                 apkPureApi.getAppHistoryVersions(
                     packageName = request.packageName,
-                    header = gson.toJson(ApkPureDeviceHeader())
+                    header = gson.toJson(apkPureDeviceHeader(request.availableAbis))
                 )
             }
                 .onFailure { Log.w(TAG, "APKPure history API failed", it) }
                 .getOrNull()
             ?: return null
 
-        return response.versionList
+        val candidates = response.versionList
             .filter { item ->
                 request.matchesRequestedVersion(
                     item.versionName,
@@ -320,7 +339,15 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
                 )
             }
             .mapNotNull { item -> apkPureHistoryCandidate(item, request) }
-            .sortedBy { request.apkPureKindRank(it.fileKind) }
+        return candidates
+            .filter { archMatchRank(it.variantLabel, request.availableAbis) < ARCH_RANK_MISMATCH }
+            .ifEmpty { candidates }
+            .sortedWith(
+                compareBy(
+                    { request.apkPureKindRank(it.fileKind) },
+                    { archMatchRank(it.variantLabel, request.availableAbis) }
+                )
+            )
             .takeIf { it.isNotEmpty() }
     }
 
@@ -334,6 +361,7 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
             .takeIf { it in DOWNLOAD_FILE_KIND_SET }
             ?: if (url.contains("/XAPK", ignoreCase = true)) "xapk" else "apk"
         val versionCode = item.versionCode.toLongOrNull()
+        val variantLabel = item.nativeCode.apkPureVariantLabel()
 
         return DownloadCandidate(
             source = DownloadSource.APK_PURE,
@@ -347,6 +375,7 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
             directDownload = true,
             versionStatus = request.versionStatus(item.versionName, versionCode),
             formatMatches = request.acceptsCandidateFormat(fileKind),
+            variantLabel = variantLabel,
             files = listOf(
                 CandidateDownloadFile(
                     url = url,
@@ -358,9 +387,9 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
         )
     }
 
-    private suspend fun apkPureLatestCandidates(request: HelperRequest): List<DownloadCandidate> {
+    private suspend fun apkPureApiLatestCandidates(request: HelperRequest): List<DownloadCandidate> {
         val response = apkPureApi.getAppUpdate(
-            header = gson.toJson(ApkPureDeviceHeader()),
+            header = gson.toJson(apkPureDeviceHeader(request.availableAbis)),
             request = ApkPureUpdateRequest(
                 app_info_for_update = listOf(
                     ApkPureAppInfo(package_name = request.packageName, version_code = 0L)
@@ -368,17 +397,35 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
             )
         )
 
-        val apiLatestCandidates = response.app_update_response
+        val candidates = response.app_update_response
             .filter { it.package_name == request.packageName }
             .mapNotNull { item -> apkPureApiCandidate(item, request, CandidateOption.LATEST) }
-            .sortedBy { request.apkPureKindRank(it.fileKind) }
+            .filter { request.acceptsCandidateFormat(it.fileKind) }
+        return candidates
+            .filter { archMatchRank(it.variantLabel, request.availableAbis) < ARCH_RANK_MISMATCH }
+            .ifEmpty { candidates }
+            .sortedWith(
+                compareBy(
+                    { request.apkPureKindRank(it.fileKind) },
+                    { archMatchRank(it.variantLabel, request.availableAbis) }
+                )
+            )
+    }
 
-        val appPageUrl = runCatching { apkPureAppPageUrl(request) }
+    private suspend fun apkPureLatestCandidates(
+        request: HelperRequest,
+        apiLatest: List<DownloadCandidate>? = null
+    ): List<DownloadCandidate> {
+        val apiLatestCandidates = apiLatest ?: runSourceLookup { apkPureApiLatestCandidates(request) }
+            .onFailure { Log.w(TAG, "APKPure latest API resolve failed", it) }
+            .getOrDefault(emptyList())
+
+        val appPageUrl = runSourceLookup { apkPureAppPageUrl(request) }
             .onFailure { Log.w(TAG, "APKPure app page resolve failed", it) }
             .getOrNull()
         val webLatestCandidate = if (apiLatestCandidates.isEmpty()) {
             appPageUrl?.let { url ->
-                runCatching {
+                runSourceLookup {
                     apkPureCandidateFromDownloadPage(
                         request = request,
                         appPageUrl = url,
@@ -421,6 +468,7 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
             directDownload = true,
             versionStatus = request.versionStatus(item.version_name, item.version_code),
             formatMatches = request.acceptsCandidateFormat(fileKind),
+            variantLabel = item.nativeCode.apkPureVariantLabel(),
             files = listOf(
                 CandidateDownloadFile(
                     url = url,
@@ -453,21 +501,35 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
     private suspend fun apkPureApiRequestedCandidate(request: HelperRequest): DownloadCandidate? {
         if (!request.hasRequestedVersionRequest) return null
         val response = apkPureApi.getAppUpdate(
-            header = gson.toJson(ApkPureDeviceHeader()),
+            header = gson.toJson(apkPureDeviceHeader(request.availableAbis)),
             request = ApkPureUpdateRequest(
                 app_info_for_update = listOf(
                     ApkPureAppInfo(package_name = request.packageName, version_code = 0L)
                 )
             )
         )
-        return response.app_update_response
+        val candidates = response.app_update_response
             .filter { item ->
                 item.package_name == request.packageName &&
                     request.matchesRequestedVersion(item.version_name, item.version_code)
             }
             .mapNotNull { item -> apkPureApiCandidate(item, request, CandidateOption.REQUESTED) }
-            .minByOrNull { request.apkPureKindRank(it.fileKind) }
+        return candidates
+            .filter { archMatchRank(it.variantLabel, request.availableAbis) < ARCH_RANK_MISMATCH }
+            .ifEmpty { candidates }
+            .minWithOrNull(
+                compareBy(
+                    { request.apkPureKindRank(it.fileKind) },
+                    { archMatchRank(it.variantLabel, request.availableAbis) }
+                )
+            )
     }
+
+    private fun List<String>.apkPureVariantLabel(): String? =
+        mapNotNull { it.trim().takeIf(String::isNotBlank) }
+            .distinct()
+            .joinToString(" + ")
+            .takeIf(String::isNotBlank)
 
     private fun apkPureInfoUrl(packageName: String): String =
         "https://apkpure.com/apk-info/$packageName"
@@ -685,17 +747,23 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
         val doc = fetchDocument(downloadPageUrl, referer = appPageUrl)
         if (!apkPureDownloadPageIsValid(doc)) return null
 
-        val downloadUrl = doc.selectFirst("a#download_link[href]")
+        val rawDownloadUrl = doc.selectFirst("a#download_link[href]")
             ?.absUrl("href")
             ?.replace("http://", "https://")
             ?.normalizedHttpUrlOrNull()
             ?: return null
+        val downloadUrl = apkPureWithNativeCode(rawDownloadUrl, request.availableAbis.firstOrNull())
+        if (downloadUrl != rawDownloadUrl) {
+            Log.i(TAG, "APKPure download_link rewritten for ABI ${request.availableAbis.firstOrNull()}: $rawDownloadUrl -> $downloadUrl")
+        }
         val resolvedVersion = versionName
             ?: Regex("""["']softwareVersion["']\s*:\s*["']([^"']+)["']""")
                 .find(doc.html())
                 ?.groupValues
                 ?.getOrNull(1)
             ?: sourceVersionFromText(doc.select("h1, h2").joinToString(" ") { it.text() })
+        val resolvedCode = versionCode
+            ?: Regex("""[?&]versionCode=(\d+)""").find(downloadUrl)?.groupValues?.getOrNull(1)?.toLongOrNull()
         val fileKind = fileKindFromUrl(downloadUrl)
 
         return DownloadCandidate(
@@ -703,12 +771,12 @@ internal class ApkPureParser(private val ctx: SourceParserContext) : ApkSourcePa
             name = request.appName,
             packageName = request.packageName,
             versionName = resolvedVersion,
-            versionCode = versionCode,
+            versionCode = resolvedCode,
             url = downloadUrl,
             fileKind = fileKind,
             option = option,
             directDownload = true,
-            versionStatus = request.versionStatus(resolvedVersion, versionCode),
+            versionStatus = request.versionStatus(resolvedVersion, resolvedCode),
             formatMatches = request.acceptsCandidateFormat(fileKind),
             files = listOf(
                 CandidateDownloadFile(
