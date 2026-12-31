@@ -104,6 +104,7 @@ import dev.rushi.apkdownloadhelper.ui.shared.dialog.FastModeToggleDialog
 import dev.rushi.apkdownloadhelper.ui.shared.download.CheckingPickedFileState
 import dev.rushi.apkdownloadhelper.ui.shared.download.DownloadingState
 import dev.rushi.apkdownloadhelper.ui.shared.download.FastModeCard
+import dev.rushi.apkdownloadhelper.ui.shared.button.DialogButton
 import dev.rushi.apkdownloadhelper.ui.shared.download.ScanActionBar
 import dev.rushi.apkdownloadhelper.ui.shared.download.ScanAskCard
 import dev.rushi.apkdownloadhelper.ui.shared.download.ScanResultCard
@@ -203,6 +204,7 @@ internal fun HelperRequestContent(
     state: UiState,
     settings: HelperSettings,
     installedPackageRefreshToken: Int,
+    requestResetToken: Int,
     selectedPagerPage: Int,
     onPagerPageChanged: (Int) -> Unit,
     onSettingsChange: (HelperSettings) -> Unit,
@@ -223,6 +225,9 @@ internal fun HelperRequestContent(
     onPauseDownload: () -> Unit,
     onResumeDownload: () -> Unit,
     onSwitchDownloadSource: (DownloadSource) -> Unit,
+    manualSources: List<dev.rushi.apkdownloadhelper.storage.ManualSourceEntry> = emptyList(),
+    lockedSource: dev.rushi.apkdownloadhelper.storage.LockedSourceEntry? = null,
+    onSwitchManualSource: (dev.rushi.apkdownloadhelper.storage.ManualSourceEntry) -> Unit = {},
     onSkipScanWait: () -> Unit,
     onCancelFastMode: () -> Unit,
     onUseFastModeMismatch: () -> Unit,
@@ -251,6 +256,7 @@ internal fun HelperRequestContent(
         rememberSourcePickerState(
             request = request,
             result = result,
+            requestResetToken = requestResetToken,
             selectedPagerPage = selectedPagerPage,
             onPagerPageChanged = onPagerPageChanged,
             onResolve = onResolve,
@@ -597,6 +603,8 @@ internal fun HelperRequestContent(
                         FastModeCard(
                             progress = state.progress,
                             availableSources = availableSources,
+                            manualSources = manualSources,
+                            lockedSource = lockedSource,
                             onCancel = onCancelFastMode,
                             onPause = onPauseDownload,
                             onResume = onResumeDownload,
@@ -604,6 +612,7 @@ internal fun HelperRequestContent(
                                 switchingTo = source
                                 onSwitchDownloadSource(source)
                             },
+                            onSwitchManualSource = onSwitchManualSource,
                             onSkipWait = onSkipScanWait,
                             onUseMismatch = onUseFastModeMismatch,
                             onSkipMismatch = onSkipFastModeMismatch,

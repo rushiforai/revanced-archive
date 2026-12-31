@@ -96,6 +96,7 @@ internal const val ACTION_SCAN_PROCEED = "dev.rushi.apkdownloadhelper.action.SCA
 internal const val ACTION_SCAN_CANCEL = "dev.rushi.apkdownloadhelper.action.SCAN_CANCEL"
 internal const val ACTION_SCAN_SKIP = "dev.rushi.apkdownloadhelper.action.SCAN_SKIP"
 internal const val ACTION_SCAN_RESCAN = "dev.rushi.apkdownloadhelper.action.SCAN_RESCAN"
+internal const val ACTION_ACCEPT_MISMATCH = "dev.rushi.apkdownloadhelper.action.ACCEPT_MISMATCH"
 
 private const val CHANNEL_PROGRESS = "download_progress"
 private const val CHANNEL_DONE = "download_done"
@@ -183,7 +184,9 @@ internal object DownloadJobManager {
         data class ValidationMismatch(
             val candidate: DownloadCandidate,
             val file: File,
-            val foundVersionCode: Long?
+            val foundVersionCode: Long?,
+            val foundVersionName: String? = null,
+            val epoch: Long = 0
         ) : Event
         /** Short-lived status shown after download hits 100 % but before completion. */
         data class PostDownloadStatus(
@@ -235,6 +238,32 @@ internal object DownloadJobManager {
     var activeJob: DownloadJob? = null
         private set
 
+    /** Manual entry whose staged file is being written right now, if any. */
+    @Volatile
+    var activeDownloadManualEntryId: String? = null
+        private set
+
+    @Volatile
+    private var activeTransferEpoch: Long = 0L
+
+    @Synchronized
+    fun setActiveTransfer(epoch: Long, manualEntryId: String?) {
+        activeTransferEpoch = epoch
+        activeDownloadManualEntryId = manualEntryId
+    }
+
+    @Synchronized
+    fun clearActiveTransfer(epoch: Long) {
+        if (activeTransferEpoch == epoch) {
+            activeDownloadManualEntryId = null
+        }
+    }
+
+    @Synchronized
+    fun clearActiveTransfer() {
+        activeDownloadManualEntryId = null
+    }
+
     /**
      * Monotonic session counter, bumped on every [start]. A completion event
      * only belongs to the request session that started it, so a replayed event
@@ -252,10 +281,26 @@ internal object DownloadJobManager {
     private val _events = MutableStateFlow<Event?>(null)
     val events: StateFlow<Event?> = _events.asStateFlow()
 
+    private val _pendingMismatch = MutableStateFlow<Event.ValidationMismatch?>(null)
+    val pendingMismatch: StateFlow<Event.ValidationMismatch?> = _pendingMismatch.asStateFlow()
+
+    fun setPendingMismatch(mismatch: Event.ValidationMismatch?) {
+        _pendingMismatch.value = mismatch
+    }
+
+    fun clearPendingMismatch(deleteFile: Boolean = false) {
+        val current = _pendingMismatch.value
+        _pendingMismatch.value = null
+        if (deleteFile && current != null) {
+            runCatching { current.file.delete() }
+        }
+    }
+
     fun start(job: DownloadJob) {
         currentEpoch++
         activeJob = job.copy(epoch = currentEpoch)
         _events.value = null
+        clearPendingMismatch(deleteFile = true)
     }
 
     fun clearEvent() {
@@ -547,6 +592,37 @@ internal class DownloadService : Service() {
                 }
                 return START_NOT_STICKY
             }
+            ACTION_ACCEPT_MISMATCH -> {
+                val job = DownloadJobManager.activeJob
+                val mismatch = DownloadJobManager.pendingMismatch.value
+                DownloadJobManager.clearPendingMismatch(deleteFile = false)
+                if (job != null && mismatch != null && job.request.packageName == mismatch.candidate.packageName) {
+                    val notification = buildProgressNotification(job.candidate, 100)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            NOTIFICATION_ID_PROGRESS,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        startForeground(NOTIFICATION_ID_PROGRESS, notification)
+                    }
+                    downloadJob = serviceScope.launch {
+                        try {
+                            paused = false
+                            continueAfterValidation(job, mismatch.file)
+                        } catch (error: Throwable) {
+                            handlePostDownloadError(job, error)
+                        }
+                    }
+                } else {
+                    mismatch?.file?.let { runCatching { it.delete() } }
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return START_NOT_STICKY
+            }
             ACTION_RETRY_DOWNLOAD -> {
                 val job = DownloadJobManager.activeJob ?: run {
                     stopSelf()
@@ -579,6 +655,7 @@ internal class DownloadService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         mainHandler.removeCallbacksAndMessages(null)
+        DownloadJobManager.clearActiveTransfer()
         serviceScope.cancel()
     }
 
@@ -622,73 +699,68 @@ internal class DownloadService : Service() {
         // which would otherwise keep writing to the same staged file.
         downloader.cancelCurrent()
         downloader.prepare()
+        DownloadJobManager.setActiveTransfer(
+            job.epoch,
+            candidate.manualEntryId.takeIf { candidate.isManualDirectLink }
+        )
         downloadJob = serviceScope.launch {
             try {
                 val file = runDownload(job)
                 // The transfer is over; a pause that landed on the last bytes
                 // must not leave the scan/handoff notifications saying "Paused".
                 paused = false
-                // Check if VirusTotal scanning is needed before handoff.
-                val settings = job.settings
-                if (settings.virusTotalEnabled && settings.virusTotalApiKey.isNotBlank()) {
-                    when (settings.virusTotalScanMode) {
-                        VirusTotalScanMode.ALWAYS -> {
-                            scanAndHandoff(job, file)
-                        }
-                        VirusTotalScanMode.ASK -> {
-                            // Emit event, store file, wait for user decision.
-                            notifPhase = NotifPhase.SCAN_ASK
-                            DownloadJobManager.setPendingScan(DownloadJobManager.PendingScan.Ask(file))
-                            DownloadJobManager.emit(
-                                DownloadJobManager.Event.ScanAsk(job.candidate)
-                            )
-                            postPhaseNotification(
-                                job.candidate,
-                                100,
-                                getString(R.string.download_notif_scan_ask_text, job.candidate.name)
-                            )
-                            // Don't call handleSuccess yet — wait for SCAN_PROCEED or SCAN_CANCEL.
-                        }
-                        VirusTotalScanMode.NEVER -> {
-                            handleSuccess(job, file)
-                        }
-                    }
-                } else {
-                    handleSuccess(job, file)
-                }
+                continueAfterValidation(job, file)
             } catch (error: Throwable) {
-                if (error is CancellationException || error.message == "Canceled") {
-                    if (skipScanRequested) {
-                        // User skipped the scan: hand the downloaded file off
-                        // instead of aborting the whole request.
-                        val f = skipScanFile
-                        skipScanRequested = false
-                        skipScanFile = null
-                        lastScanVerdict = skippedVerdict()
-                        if (f != null) {
-                            handleSuccess(job, f)
-                        } else {
-                            handleCancelled(job)
-                        }
-                    } else {
-                        handleCancelled(job)
-                    }
-                } else if (error is VersionCodeMismatchException) {
-                    // Keep the file; the UI decides whether to use it anyway.
+                if (error is VersionCodeMismatchException) {
+                    // Normalize before retaining so accepting the file hands off
+                    // the real container extension and MIME type.
                     stopNotificationRefresh()
-                    DownloadJobManager.emit(
-                        DownloadJobManager.Event.ValidationMismatch(
-                            candidate = job.candidate,
-                            file = error.file,
-                            foundVersionCode = error.foundVersionCode
-                        )
+                    val normalizedFile = normalizeDownloadedFile(error.file)
+                    val mismatch = DownloadJobManager.Event.ValidationMismatch(
+                        candidate = job.candidate,
+                        file = normalizedFile,
+                        foundVersionCode = error.foundVersionCode,
+                        foundVersionName = error.foundVersionName,
+                        epoch = job.epoch
                     )
+                    if (!job.fastMode) {
+                        DownloadJobManager.setPendingMismatch(mismatch)
+                    }
+                    DownloadJobManager.emit(mismatch)
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
-                    handleFailure(job, error)
+                    handlePostDownloadError(job, error)
                 }
             }
+        }
+    }
+
+    private suspend fun continueAfterValidation(job: DownloadJobManager.DownloadJob, file: File) {
+        val settings = job.settings
+        if (settings.virusTotalEnabled && settings.virusTotalApiKey.isNotBlank()) {
+            when (settings.virusTotalScanMode) {
+                VirusTotalScanMode.ALWAYS -> {
+                    scanAndHandoff(job, file)
+                }
+                VirusTotalScanMode.ASK -> {
+                    notifPhase = NotifPhase.SCAN_ASK
+                    DownloadJobManager.setPendingScan(DownloadJobManager.PendingScan.Ask(file))
+                    DownloadJobManager.emit(
+                        DownloadJobManager.Event.ScanAsk(job.candidate)
+                    )
+                    postPhaseNotification(
+                        job.candidate,
+                        100,
+                        getString(R.string.download_notif_scan_ask_text, job.candidate.name)
+                    )
+                }
+                VirusTotalScanMode.NEVER -> {
+                    handleSuccess(job, file)
+                }
+            }
+        } else {
+            handleSuccess(job, file)
         }
     }
 
@@ -711,7 +783,7 @@ internal class DownloadService : Service() {
         } else {
             downloadSplitArchive(candidate, files, downloadsDir, maxConnections)
         }
-        markTransferFinished()
+        markTransferFinished(job.epoch)
         emitPostDownloadStatus(
             candidate,
             getString(
@@ -724,7 +796,7 @@ internal class DownloadService : Service() {
             job.request,
             candidate,
             file,
-            checkVersionCode = job.fastMode
+            checkVersionCode = job.fastMode || candidate.isManualDirectLink
         )
         return normalizeDownloadedFile(file)
     }
@@ -747,7 +819,7 @@ internal class DownloadService : Service() {
     }
 
     private fun handleSuccess(job: DownloadJobManager.DownloadJob, file: File) {
-        markTransferFinished()
+        markTransferFinished(job.epoch)
         val request = job.request
         val candidate = job.candidate
         val settings = job.settings
@@ -803,7 +875,7 @@ internal class DownloadService : Service() {
     }
 
     private suspend fun scanAndHandoff(job: DownloadJobManager.DownloadJob, file: File) {
-        markTransferFinished()
+        markTransferFinished(job.epoch)
         notifPhase = NotifPhase.SCANNING
         val candidate = job.candidate
         val settings = job.settings
@@ -965,7 +1037,7 @@ internal class DownloadService : Service() {
     private fun handleFailure(job: DownloadJobManager.DownloadJob, error: Throwable) {
         val message = downloadFailureMessage(job.candidate, error)
         Log.w(TAG, "Download failed for ${job.candidate.packageName}", error)
-        markTransferFinished()
+        markTransferFinished(job.epoch)
         DownloadJobManager.emit(DownloadJobManager.Event.Failed(job.candidate, message, job.epoch))
         notifyFailure(job, message)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -973,10 +1045,32 @@ internal class DownloadService : Service() {
     }
 
     private fun handleCancelled(job: DownloadJobManager.DownloadJob) {
-        markTransferFinished()
+        markTransferFinished(job.epoch)
         DownloadJobManager.emit(DownloadJobManager.Event.Cancelled(job.candidate, job.epoch))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun handlePostDownloadError(job: DownloadJobManager.DownloadJob, error: Throwable) {
+        if (error is CancellationException || error.message == "Canceled") {
+            if (skipScanRequested) {
+                // User skipped the scan: hand the downloaded file off
+                // instead of aborting the whole request.
+                val f = skipScanFile
+                skipScanRequested = false
+                skipScanFile = null
+                lastScanVerdict = skippedVerdict()
+                if (f != null) {
+                    handleSuccess(job, f)
+                } else {
+                    handleCancelled(job)
+                }
+            } else {
+                handleCancelled(job)
+            }
+        } else {
+            handleFailure(job, error)
+        }
     }
 
     /** A history verdict for a scan the user chose to skip (handed off unverified). */
@@ -1020,9 +1114,10 @@ internal class DownloadService : Service() {
 
     /** Ends a transfer under the same monitor as the notification refreshes. */
     @Synchronized
-    private fun markTransferFinished() {
+    private fun markTransferFinished(epoch: Long?) {
         paused = false
         transferInProgress = false
+        if (epoch != null) DownloadJobManager.clearActiveTransfer(epoch)
         stopNotificationRefresh()
     }
 
@@ -1091,7 +1186,7 @@ internal class DownloadService : Service() {
     private fun cancelDownload() {
         val wasJobActive = downloadJob?.isActive == true
         val job = DownloadJobManager.activeJob
-        markTransferFinished()
+        markTransferFinished(job?.epoch)
         downloader.cancelCurrent()
         downloadJob?.cancel()
         scanAbortRequested = true
@@ -1119,10 +1214,12 @@ internal class DownloadService : Service() {
         val safeName = outputName.sanitizeFileName()
         val outputFile = downloadsDir.uniqueChild(safeName)
         // Keep the source in the staged name so switching sources can never
-        // resume one source's partial bytes with another source's URL.
+        // resume one source's partial bytes with another source's URL. Manual
+        // links also carry their entry identity and URL provenance, so two
+        // links for the same package never share partial bytes.
         val stagedFile = File(
             downloadsDir,
-            "$safeName.${candidate.source.name.lowercase(Locale.US)}.part"
+            stagedDownloadFileName(candidate, safeName)
         )
         downloader.downloadToFile(
             download = downloadFile,
@@ -1711,7 +1808,8 @@ private fun String.uniqueMediaStoreDisplayName(
 internal class VersionCodeMismatchException(
     val file: File,
     val foundVersionCode: Long?,
-    message: String
+    message: String,
+    val foundVersionName: String? = null
 ) : Exception(message)
 
 /** Strip whitespace and any common separators/prefix from a published hex digest. */
@@ -1720,11 +1818,55 @@ private fun String.normalizeHex(): String? =
         .filter { it.isDigit() || it in 'a'..'f' }
         .takeIf { it.length == 64 }
 
-internal fun sha256HexOf(file: File): String? = runCatching {
+private const val MANUAL_STAGED_ENTRY_CHARS = 16
+private const val MANUAL_STAGED_URL_CHARS = 16
+private const val MANUAL_STAGED_LEGACY_ID_CHARS = 12
+
+private fun sha256Hex(bytes: ByteArray): String =
     java.security.MessageDigest.getInstance("SHA-256")
-        .digest(file.inputStream().use { it.readBytes() })
+        .digest(bytes)
         .joinToString("") { "%02x".format(it) }
+
+internal fun sha256HexOf(file: File): String? = runCatching {
+    sha256Hex(file.inputStream().use { it.readBytes() })
 }.getOrNull()
+
+/** Stable staged-name token for a manual entry, independent of its URL. */
+internal fun manualStagedEntryToken(entryId: String): String? {
+    val normalized = entryId.trim()
+    if (normalized.isEmpty()) return null
+    val digest = sha256Hex(normalized.toByteArray(Charsets.UTF_8)).take(MANUAL_STAGED_ENTRY_CHARS)
+    return "manual-$digest"
+}
+
+/** Stable staged-name token for a manual link, derived from its entry ID and URL. */
+internal fun manualStagedFileProvenance(candidate: DownloadCandidate): String? {
+    if (!candidate.isManualDirectLink && candidate.manualEntryId == null) return null
+    val urlDigest = sha256Hex(candidate.url.toByteArray(Charsets.UTF_8)).take(MANUAL_STAGED_URL_CHARS)
+    val entryToken = candidate.manualEntryId?.let(::manualStagedEntryToken)
+    return if (entryToken == null) "manual-$urlDigest" else "$entryToken-$urlDigest"
+}
+
+private fun legacyManualStagedEntryToken(entryId: String): String? {
+    val idToken = entryId.trim()
+        .filter { it.isLetterOrDigit() }
+        .take(MANUAL_STAGED_LEGACY_ID_CHARS)
+    return if (idToken.isEmpty()) null else "manual-$idToken"
+}
+
+internal fun isManualStagedPartialForEntry(fileName: String, entryId: String): Boolean {
+    if (!fileName.endsWith(".part")) return false
+    val tokens = listOfNotNull(
+        manualStagedEntryToken(entryId),
+        legacyManualStagedEntryToken(entryId)
+    )
+    return tokens.any { token -> fileName.contains(".$token-") }
+}
+
+internal fun stagedDownloadFileName(candidate: DownloadCandidate, safeName: String): String {
+    val provenanceSuffix = manualStagedFileProvenance(candidate)?.let { ".$it" }.orEmpty()
+    return "$safeName.${candidate.source.name.lowercase(Locale.US)}$provenanceSuffix.part"
+}
 
 internal fun validateDownloadedArtifact(
     context: Context,
@@ -1850,17 +1992,22 @@ internal fun validateDownloadedArtifact(
         }
     }
 
-    if (checkVersionCode && candidate.option == CandidateOption.REQUESTED) {
+    if (checkVersionCode && (candidate.option == CandidateOption.REQUESTED || candidate.isManualDirectLink)) {
         val requestedCodes = request.requestedVersionCodes +
                 request.compatibleVersionCodes.filter { it > 0L }
-        if (
-            requestedCodes.isNotEmpty() &&
+        val codeMismatch = requestedCodes.isNotEmpty() &&
             metadata.versionCode !in requestedCodes
-        ) {
+        val requestedNames = request.requestedVersionNames
+        val nameMismatch = candidate.isManualDirectLink &&
+            requestedNames.isNotEmpty() &&
+            metadata.versionName != null &&
+            requestedNames.none { metadata.versionName.versionNameEquals(it) }
+        if (codeMismatch || nameMismatch) {
             throw VersionCodeMismatchException(
                 file,
                 metadata.versionCode,
-                context.getString(R.string.download_err_version_code_mismatch, metadata.versionCode ?: 0L)
+                context.getString(R.string.download_err_version_code_mismatch, metadata.versionCode ?: 0L),
+                metadata.versionName
             )
         }
     }

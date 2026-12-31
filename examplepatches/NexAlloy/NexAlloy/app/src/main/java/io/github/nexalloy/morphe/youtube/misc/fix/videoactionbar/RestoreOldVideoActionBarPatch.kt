@@ -27,6 +27,7 @@ import io.github.nexalloy.morphe.youtube.misc.litho.rendernext.renderNextHookPat
 import io.github.nexalloy.morphe.youtube.misc.playservice.VersionCheck
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_20_39_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_25_or_greater
+import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_49_or_greater
 import io.github.nexalloy.morphe.youtube.misc.proto.elementProtoParserHookPatch
 import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.youtube.shared.overrideRelatedVideoOverlay
@@ -85,14 +86,19 @@ internal val restoreOldVideoActionBarPatch = patch(
         }
     }
 
-    // NexAlloy: mirror RestoreOldVideoActionBarPatch.LAYOUT before installing the
-    // request hooks. These settings take effect on restart.
     if (Utils.isTablet() || Settings.DISABLE_LAYOUT_UPDATES.get()) return@patch
-    when (Settings.VIDEO_ACTION_BAR_LAYOUT.get()) {
-        VideoActionBarLayout.CLASSIC_TWO_ROWS -> hookTwoRows()
-        VideoActionBarLayout.CLASSIC -> Unit
-        else -> return@patch
+
+    // The subscriber count can require a second row even if the user kept the default layout.
+    // The extension checks the final display layout, including the single-row override.
+    val layout = Settings.VIDEO_ACTION_BAR_LAYOUT.get()
+    if (layout == VideoActionBarLayout.CLASSIC_TWO_ROWS ||
+        (Settings.SHOW_ACTION_BAR_SUBSCRIBERS.isAvailable && Settings.SHOW_ACTION_BAR_SUBSCRIBERS.get())
+    ) {
+        hookTwoRows()
     }
+
+    // Only an explicitly selected classic layout needs the request overrides.
+    if (layout != VideoActionBarLayout.CLASSIC && layout != VideoActionBarLayout.CLASSIC_TWO_ROWS) return@patch
 
     if (is_20_39_or_greater) {
         insertLiteralOverride(45640404L, RestoreOldVideoActionBarPatch::useMediaSessionFeatureFlag)
@@ -141,6 +147,13 @@ internal val restoreOldVideoActionBarPatch = patch(
 
     // fix: related video overlay is broken due to patch.
     overrideRelatedVideoOverlay(RestoreOldVideoActionBarPatch::fixRelatedVideoOverlay)
+
+    // fix: The comment of the fullscreen quick actions is only in the response for the current config.
+    // Without it, a loading spinner is shown in its place until the video is closed.
+    if (is_21_49_or_greater) {
+        insertLiteralOverride(45901975L, RestoreOldVideoActionBarPatch::useFullscreenPivot)
+        insertLiteralOverride(45901976L, RestoreOldVideoActionBarPatch::useFullscreenPivot)
+    }
 }
 
 private fun PatchExecutor.hookTwoRows() {
